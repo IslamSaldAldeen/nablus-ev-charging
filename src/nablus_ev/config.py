@@ -25,3 +25,11 @@ COMMUNITIES = [
     # combined names used by GeoMOLG for a few polygons
     "صرة وبيت وزن", "اجنسنيا و زواتا",
 ]
+
+
+def load_config():
+    """Read config.yaml (weights and analysis settings)."""
+    import yaml
+
+    with open(ROOT / "config.yaml", encoding="utf-8") as f:
+        return yaml.safe_load(f)

@@ -1,0 +1,91 @@
+# Settings of the suitability analysis (MCDA).
+# Each weight has a reason (why) and the values found in published studies
+# (literature). No study covers Nablus: the final numbers are our own judgement,
+# so mcda.py also tests how much the result depends on them.
+
+weights:
+  road_access:
+    label: قرب الشوارع الرئيسية
+    value: 0.25
+    why: >-
+      الشاحن العام لازم يكون سهل الوصول، وهذا المعيار هو الأعلى وزنًا في سيناريو
+      سهولة الوصول في دراسة إسطنبول. وزنّا أعلى قليلًا من الدراستين لأن بيانات
+      الشوارع عندنا من أدق البيانات المتوفرة.
+    literature: {islamabad_2026: 0.22, istanbul_2020: 0.1835}
+  attractors:
+    label: قرب المحلات والجامعات والمستشفيات
+    value: 0.20
+    why: >-
+      الشحن يأخذ وقتًا، فالأنسب مكان يقضي فيه السائق وقته أصلًا. رقم إسطنبول هو مجموع
+      ثلاثة معايير قريبة: مراكز التسوق 0.105 ومواقف السيارات 0.0898 ومحطات النقل
+      0.0459. خفّضناه قليلًا لأن تغطية OSM في نابلس ناقصة.
+    literature: {istanbul_2020: 0.2407}
+  landuse:
+    label: نوع الأرض
+    value: 0.20
+    why: >-
+      استعمال الأرض يحدد إن كان الموقع مسموحًا ومناسبًا. رفعناه عن دراسة إسلام آباد
+      لأن المخططات الهيكلية المصدقة من GeoMOLG هي أكمل بيانات رسمية عندنا.
+    literature: {islamabad_2026: 0.12}
+  population:
+    label: عدد السكان
+    value: 0.15
+    why: >-
+      السكان مؤشر على الطلب، والدراستان مختلفتان كثيرًا في وزنه فأخذنا قيمة بينهما. لم
+      نأخذ القيمة العليا لأن بياناتنا من تعداد 2017 وعلى مستوى البلدة، لا الحي.
+    literature: {islamabad_2026: 0.30, istanbul_2020: 0.0605}
+  coverage_gap:
+    label: البعد عن الشواحن الموجودة
+    value: 0.10
+    why: >-
+      حتى لا تتكرر الخدمة في نفس المكان. دراسة إسلام آباد أعطته وزنًا قليلًا لأن الشواحن
+      هناك قليلة بعد، ووضع نابلس مشابه (4 شواحن).
+    literature: {islamabad_2026: 0.08}
+  grid_power:
+    label: قرب محطة الكهرباء
+    value: 0.10
+    why: >-
+      نظام رقم 7 لسنة 2022 (مادة 4) يشترط موافقة شركة التوزيع على الربط بالشبكة، فالكهرباء
+      مهمة. لكن خفّضناه كثيرًا عن دراسة إسلام آباد لأن المتوفر موقع محطة تحويل واحدة
+      فقط، بدون شبكة التوزيع.
+    literature: {islamabad_2026: 0.28}
+
+sources:
+  islamabad_2026: >-
+    Wajid, H. A., Khan, M., Farooq, A., et al. (2026). Site Suitability Analysis for
+    Electric Vehicle Charging Stations Using a GIS-Based Multi-Criteria Decision Model:
+    A Case Study of Islamabad. ISPRS Int. J. Geo-Inf., 15, 412 (Table 3).
+    https://doi.org/10.3390/ijgi15090412
+  istanbul_2020: >-
+    Guler, D., & Yomralioglu, T. (2020). Suitable location selection for the electric
+    vehicle fast charging station with AHP and fuzzy AHP methods using GIS. Annals of
+    GIS, 26(2), 169-189 (Table 8, accessibility scenario).
+    https://doi.org/10.1080/19475683.2020.1737226
+
+landuse_scores:
+  commercial: 1.0
+  parking: 1.0
+  public: 0.8
+  industrial: 0.7
+  residential: 0.5
+  parks: 0.3
+  road: 0.3
+  excluded: 0.0
+
+mcda:
+  cell_m: 100
+  min_inside_share: 0.5      # keep cells with at least half their area inside the plans
+  min_non_road_share: 0.1    # below this the cell counts as "road"
+  road_classes: [primary, primary_link, secondary, secondary_link, tertiary, tertiary_link]
+  road_max_m: 500            # 0 points beyond this distance (both studies: best class within 250-500 m)
+  attractor_radius_m: 500
+  attractor_full_count: 10   # this many attractors or more = full score
+  attractor_shops: [mall, supermarket]
+  attractor_amenities: [university, college, hospital, parking, bus_station, marketplace]
+  population_radius_m: 500
+  population_cap_per_km2: 8000  # full score from here up (top class in the Islamabad study, Table 5)
+  coverage_full_m: 2000      # full score this far from any existing charger
+  substation_max_m: 3000
+  hazard_zone_m: 6           # regulation 7/2022: hazard zone radius
+  top_n: 10
+  min_spacing_m: 500
