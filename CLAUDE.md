@@ -45,7 +45,7 @@ Area ≈ 62.8 km² → about 6,300 cells at 100 m. The MCDA runs only inside the
 | `data/raw/hdx/pse_admin2.geojson` | governorate boundaries (only adm2 exists on HDX; no locality polygons). | OCHA COD-AB, CC BY-IGO |
 | `data/raw/docs/*.pdf` + `SOURCES.md` | planning documents for RAG (see below). | see SOURCES.md |
 
-**Still missing (user must download manually in the browser):** PCBS census 2017 preliminary results, `https://www.pcbs.gov.ps/Downloads/book2364.pdf`. Table 25 ("السكان في فلسطين حسب التجمع، 2017") has population per locality (e.g. Nablus 156,906; Nablus governorate 388,321). No locality codes → build `data/raw/pcbs_population_2017.csv` (columns: `name_ar`, `name_en`, `population_2017`) by hand for the 15 study communities and join by normalised Arabic name.
+**PCBS population:** `data/raw/pcbs_population_2017.csv` holds the 15 communities + the 4 refugee camps inside the Nablus plan, from Table 25 (pp. 68–69) of `data/raw/book2364.pdf` (git-ignored; https://www.pcbs.gov.ps/Downloads/book2364.pdf). Camps are NOT included in the Nablus figure (locality sum = governorate total 388,321). Salim density is overestimated: its plan (1993) covers only 0.6 km².
 
 ### Existing chargers
 

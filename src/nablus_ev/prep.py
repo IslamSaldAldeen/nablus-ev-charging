@@ -115,6 +115,35 @@ def make_study_area(landuse):
     )
 
 
+def make_population(landuse):
+    """Spread the 2017 census over inhabited land: the same density inside each community.
+
+    The refugee camps are separate localities in the census, but all of them lie
+    inside the Nablus plan, so their people go to its "مخيمات" polygons.
+    """
+    df = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    df["unit"] = df["name_ar"].where(df["type"] == "community", "مخيمات")
+    people = df.groupby("unit")["population_2017"].sum()
+
+    # People live in the Old City too, even though no charger can be placed there.
+    inhabited = (landuse["category"] == "residential") | (
+        landuse["landuse"] == "منطقة البلدة القديمة"
+    )
+    gdf = landuse.loc[inhabited, ["objectid", "landuse", "community", "geometry"]].copy()
+    gdf["unit"] = gdf["community"].where(gdf["landuse"] != "مخيمات", "مخيمات")
+    if set(gdf["unit"]) != set(people.index):
+        raise ValueError(f"Population mismatch: {set(gdf['unit']) ^ set(people.index)}")
+
+    unit_area = gdf.area.groupby(gdf["unit"]).sum()
+    gdf["people_per_km2"] = gdf["unit"].map(people / unit_area * 1e6)
+    gdf["population"] = gdf["people_per_km2"] * gdf.area / 1e6
+    if abs(gdf["population"].sum() - people.sum()) > 1:
+        raise ValueError("Some of the population was lost")
+    print(f"Population: {people.sum():,} people; per km² of inhabited land:")
+    print((people / unit_area * 1e6).round(-1).astype(int).sort_values().to_string())
+    return gdf.reset_index(drop=True)
+
+
 def load_communities(study_area):
     gdf = gpd.read_file(RAW / "geomolg" / "communities.esrijson").to_crs(CRS_METRIC)
     land, abc = "Communities_LandBoundaries.", "PercentageofLandBoundariesinABC."
@@ -172,6 +201,7 @@ def main():
     layers = {
         "study_area": study_area,
         "landuse": landuse,
+        "population": make_population(landuse),
         "communities": load_communities(study_area),
         "roads": load_roads(context),
         "pois": load_pois(context),
