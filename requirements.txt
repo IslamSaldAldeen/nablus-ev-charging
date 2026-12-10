@@ -1,0 +1,20 @@
+# Spatial analysis
+geopandas==1.2.1
+shapely==2.2.0
+pyproj==3.8.0
+pyogrio==0.13.0
+pyarrow
+pandas
+numpy
+# UI
+folium==1.0.0
+streamlit==1.68.0
+streamlit-folium==0.28.1
+# MCP + LLM + RAG
+fastmcp==4.2.8
+ollama==0.6.5
+pymupdf==2.2
+# Utilities
+pyyaml
+pytest
+requests

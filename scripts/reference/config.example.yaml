@@ -1,0 +1,33 @@
+# ----- Analysis -----
+grid_size_m: 100            # cell size of the suitability grid
+
+# MCDA weights (normalised automatically so they sum to 1)
+weights:
+  road_access: 0.25         # close to primary/secondary/tertiary roads
+  attractors: 0.20          # malls, supermarkets, universities, hospitals, parking, bus stations nearby
+  landuse: 0.20             # master-plan land use (commercial > public > residential ...)
+  population: 0.15          # population density of the community (PCBS 2017)
+  coverage_gap: 0.10        # far from the existing chargers
+  grid_power: 0.10          # close to an electricity substation
+
+# Distances (metres) at which a criterion reaches its worst / best value
+thresholds:
+  road_max_m: 500           # >= 500 m from a main road -> score 0
+  attractor_radius_m: 500   # count attractors within this radius
+  coverage_full_m: 2000     # >= 2 km from any existing charger -> score 1
+  substation_max_m: 3000    # >= 3 km from a substation -> score 0
+  hazard_zone_m: 6          # EV regulation 7/2022: hazard zone radius >= 6 m around a charger
+  min_site_spacing_m: 500   # top sites must be at least this far apart
+
+# ----- LLM -----
+ollama_host: http://localhost:11434
+default_model: qwen3.5:4b
+fallback_model: qwen2.5:3b
+embedding_model: bge-m3
+num_ctx: 4096
+num_predict: 700
+max_tool_rounds: 4
+
+# ----- RAG -----
+rag_top_k: 4
+rag_min_score: 0.50         # below this cosine similarity -> "not enough information"

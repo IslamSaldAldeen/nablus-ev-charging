@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Nablus EV project ---
+# PCBS census book (24 MB): download manually, see CLAUDE.md
+data/raw/book2364.pdf
+# Rebuilt by the scripts
+data/processed/
