@@ -41,6 +41,7 @@ Kind = Literal[
     "school", "mosque_or_church", "restaurant", "pharmacy", "bank", "bus_station",
 ]
 OSM_NOTE = "من OpenStreetMap، وتغطيته في نابلس ناقصة، فالعدد الحقيقي قد يكون أكبر"
+OSM_NOTE_EN = "From OpenStreetMap, which is incomplete in Nablus, so the real number may be higher"
 
 
 @lru_cache
@@ -127,13 +128,22 @@ def labels():
     return {name: config()["weights"][name]["label"] for name in mcda.CRITERIA}
 
 
+def arabic_town(name):
+    """Arabic name of a study town, also when it was given in English."""
+    towns = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    letters = towns["name_en"].str.lower().str.replace("'", "")
+    match = towns.loc[letters == name.strip().lower().replace("'", ""), "name_ar"]
+    return match.iloc[0] if len(match) else name
+
+
 @mcp.tool
 def top_sites(n: int = 5, min_spacing_m: int = 500) -> dict:
     """Best locations for NEW electric-vehicle chargers, ranked by the suitability analysis.
     Use for questions such as: أفضل المواقع، وين نحط شاحن، أنسب مكان."""
     n = max(1, min(n, 20))
     sites = mcda.top_sites(layer("mcda_grid"), n, max(0, min_spacing_m))
-    return {"sites": describe_sites(sites), "note": "كل موقع مربع 100 متر ويحتاج زيارة ميدانية"}
+    return {"sites": describe_sites(sites), "note": "كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
+            "note_en": "Each site is a 100 m square and needs a field visit"}
 
 
 @mcp.tool
@@ -170,13 +180,14 @@ def count_features(kind: Kind, community: str | None = None) -> dict:
     fuel = كازيات, parking = مواقف, mall, hospital, ... Optional community, e.g. نابلس or بيت فوريك."""
     landuse = layer("landuse")
     if community:
+        community = arabic_town(community)
         landuse = landuse[landuse["community"].map(rag.normalise) == rag.normalise(community)]
         if landuse.empty:
             raise ToolError(f"'{community}' ليست من البلدات المدروسة")
     found = gpd.sjoin(places(kind), landuse[["geometry"]], predicate="intersects")
     result = {"kind": kind, "where": community or "كل منطقة الدراسة", "count": int(found.index.nunique())}
     if kind != "ev_charger":
-        result["note"] = OSM_NOTE
+        result |= {"note": OSM_NOTE, "note_en": OSM_NOTE_EN}
     return result
 
 
