@@ -16,7 +16,7 @@ from fastmcp.exceptions import ToolError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev.config import load_config  # noqa: E402
-from nablus_ev.rag import NOT_ENOUGH, normalise, to_formal  # noqa: E402
+from nablus_ev.rag import NOT_ENOUGH, WHO_GIVES, normalise, to_formal  # noqa: E402
 
 SERVER = Path(__file__).with_name("mcp_server.py")
 
@@ -64,6 +64,8 @@ def asks_for_procedure(question):
     return all(p.search(text) for p in PROCEDURE) and not NOT_PROCEDURE.search(text)
 
 
+WHO_GIVES_RULE = "المطلوب اسم الجهة الرسمية التي تمنح أو تصدر، وليس من يحصل عليه. ابدأ بـ\"الجهة التي تمنح\".\n- "
+WHO_GETS = re.compile(r"(المرخص|المصرح) له هو|هو الشخص الاعتباري")
 YES_NO_RULE = "ابدأ بـ\"نعم\" أو \"لا\" حسب الفعل المسؤول عنه بالضبط: إذا كان النص يمنعه فالجواب \"لا\". ثم اذكر الشرط.\n- "
 
 # A second look at a legal answer, before the user sees it.
@@ -157,7 +159,8 @@ def passages_prompt(passages, question):
     return PASSAGES_PROMPT.format(
         passages="\n\n".join(f"[{p['number']}] {p['citation']}:\n{p['text']}" for p in passages),
         question=explain(question), language=LANGUAGE_RULE[language],
-        extra=YES_NO_RULE if YES_NO.search(to_formal(question)) else "",
+        extra=WHO_GIVES_RULE if WHO_GIVES.search(question)
+        else YES_NO_RULE if YES_NO.search(to_formal(question)) else "",
         not_enough=NOT_ENOUGH if language == "ar" else NOT_ENOUGH_EN,
     )
 
@@ -188,6 +191,8 @@ def finish(answer, text, language):
 
 async def is_right(llm, model, options, question, answer):
     """Ask the model to check that a legal answer fits the question and the passages it cites."""
+    if WHO_GIVES.search(question) and WHO_GETS.search(answer.text):
+        return False  # the model itself does not notice this mix-up
     passage = "\n\n".join(f"{s['citation']}:\n{s['text']}" for s in answer.sources)
     prompt = CHECK_PROMPT.format(passage=passage, question=explain(question), answer=answer.text)
     reply = await llm.chat(

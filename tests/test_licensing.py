@@ -1,11 +1,12 @@
 """The steps to set up a public charger (data/licensing_steps.yaml) must come from the regulation."""
 
+import asyncio
 import re
 
 import pytest
 import yaml
 
-from nablus_ev.agent import asks_for_procedure
+from nablus_ev.agent import Answer, asks_for_procedure, is_right
 from nablus_ev.config import ROOT
 from nablus_ev.mcp_server import licensing_steps, regulation_articles
 from nablus_ev.rag import normalise
@@ -76,3 +77,9 @@ def test_procedure_questions(question):
 ])
 def test_other_questions_are_not_procedure_questions(question):
     assert not asks_for_procedure(question)
+
+
+def test_who_gets_the_licence_is_not_an_answer_to_who_gives_it():
+    """The model mixes these up, so this is refused without asking it (llm=None)."""
+    wrong = Answer("المرخص له هو الشخص الاعتباري الحاصل على ترخيص لتشغيل محطة الشحن [1].")
+    assert asyncio.run(is_right(None, None, None, "مين بيعطي ترخيص تشغيل المحطة؟", wrong)) is False
