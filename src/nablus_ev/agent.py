@@ -16,7 +16,7 @@ from fastmcp.exceptions import ToolError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev.config import load_config  # noqa: E402
-from nablus_ev.rag import NOT_ENOUGH  # noqa: E402
+from nablus_ev.rag import NOT_ENOUGH, to_formal  # noqa: E402
 
 SERVER = Path(__file__).with_name("mcp_server.py")
 
@@ -37,9 +37,17 @@ PASSAGES_PROMPT = """نصوص من الأنظمة:
 جاوب عن السؤال من هذه النصوص فقط، بجملة كاملة أو جملتين، ثم رقم النص. مثال على الشكل: "يلزم كذا وكذا [2]."
 - اقرأ كل النصوص، واختر النص الذي يجيب عن السؤال نفسه بالضبط.
 - لا تخلط بين التصريح (لتركيب المحطة) والترخيص (لتشغيلها)، ولا بين مدة سريان الشيء ومهلة إصداره.
-- لا تكتب رقم النص وحده بدون جواب.
+- لا تكتب رقم النص وحده بدون جواب، ولا تذكر رقم المادة (يظهر تلقائيًا تحت الجواب).
 - لا تضف أي معلومة غير مكتوبة. إذا لم يكن الجواب مكتوبًا صراحة، اكتب فقط: {not_enough}
-- {language}"""
+- {extra}{language}"""
+
+YES_NO = re.compile(r"^(?!.*\b(كم|ما|من الذي|أين|متى)\b).*هل (يجوز|يلزم|يجب)")
+
+# Licences that have nothing to do with charging stations, but sound the same to a small model.
+OTHER_LICENCE = re.compile(
+    r"(رخص[ةه]|ترخيص)\s+(ال)?(مهن[ةه]?|سواق[ةه]|سياق[ةه]|قياد[ةه]|سيار[ةه]|سلاح|محل|مطعم|دكان)\b"
+)
+YES_NO_RULE = "ابدأ بـ\"نعم\" أو \"لا\" حسب الفعل المسؤول عنه بالضبط: إذا كان النص يمنعه فالجواب \"لا\". ثم اذكر الشرط.\n- "
 
 # A second look at a legal answer, before the user sees it.
 CHECK_PROMPT = """نص من القانون:
@@ -48,14 +56,22 @@ CHECK_PROMPT = """نص من القانون:
 السؤال: {question}
 الجواب المقترح: {answer}
 
-افحص الجواب بدقة:
-- same_subject: هل يتحدث الجواب عن نفس الشخص أو الشيء المسؤول عنه بالضبط؟ (مثلًا: الرئيس غير نائب الرئيس، والتصريح غير الترخيص)
+افحص بالترتيب:
+- question_about: عن أي شيء بالضبط يسأل السؤال؟ (مثل: ترخيص محطة الشحن، رخصة قيادة، ترخيص سيارة، رئيس البلدية، نائب الرئيس)
+- passage_about: عن أي شيء بالضبط يتحدث النص الذي جاء منه الجواب؟
+- same_subject: هل هما نفس الشيء؟ السيارة غير محطة الشحن، والرئيس غير نائب الرئيس، والتصريح غير الترخيص. إذا ذكر السؤال نوعًا آخر من الرخص (مهن، سواقة، سيارة، محل، بناء) فالجواب false. إذا لم يذكر أي نوع فاعتبره عن محطة الشحن.
 - answers_question: هل يعطي الجواب المعلومة المطلوبة في السؤال نفسها؟
 - supported: هل معنى الجواب مكتوب في النص؟"""
+CHECKS = ("same_subject", "answers_question", "supported")
 CHECK_FORMAT = {
     "type": "object",
-    "properties": {k: {"type": "boolean"} for k in ("same_subject", "answers_question", "supported")},
-    "required": ["same_subject", "answers_question", "supported"],
+    # The two subjects come first: naming them makes the model compare before it judges.
+    "properties": {
+        "question_about": {"type": "string"},
+        "passage_about": {"type": "string"},
+        **{check: {"type": "boolean"} for check in CHECKS},
+    },
+    "required": ["question_about", "passage_about", *CHECKS],
 }
 
 NOT_ENOUGH_EN = "There is not enough information in the documents"
@@ -103,15 +119,26 @@ async def call(client, name, arguments):
         return {"error": str(err)}
 
 
+def explain(question):
+    """The question, with everyday words repeated in the formal Arabic of the regulations."""
+    formal = to_formal(question)
+    return question if formal == question else f"{question} (يعني: {formal})"
+
+
+def passages_prompt(passages, question):
+    language = language_of(question)
+    return PASSAGES_PROMPT.format(
+        passages="\n\n".join(f"[{p['number']}] {p['citation']}:\n{p['text']}" for p in passages),
+        question=explain(question), language=LANGUAGE_RULE[language],
+        extra=YES_NO_RULE if YES_NO.search(to_formal(question)) else "",
+        not_enough=NOT_ENOUGH if language == "ar" else NOT_ENOUGH_EN,
+    )
+
+
 def for_model(name, result, question):
     """Tool result as text for the model."""
     if name == "search_regulations" and result.get("passages"):
-        passages = "\n\n".join(f"[{p['number']}] {p['citation']}:\n{p['text']}" for p in result["passages"])
-        language = language_of(question)
-        return PASSAGES_PROMPT.format(
-            passages=passages, question=question, language=LANGUAGE_RULE[language],
-            not_enough=NOT_ENOUGH if language == "ar" else NOT_ENOUGH_EN,
-        )
+        return passages_prompt(result["passages"], question)
     return f"{json.dumps(result, ensure_ascii=False)}\n\n{LANGUAGE_RULE[language_of(question)]}"
 
 
@@ -135,15 +162,34 @@ def finish(answer, text, language):
 async def is_right(llm, model, options, question, answer):
     """Ask the model to check that a legal answer fits the question and the passages it cites."""
     passage = "\n\n".join(f"{s['citation']}:\n{s['text']}" for s in answer.sources)
-    prompt = CHECK_PROMPT.format(passage=passage, question=question, answer=answer.text)
+    prompt = CHECK_PROMPT.format(passage=passage, question=explain(question), answer=answer.text)
     reply = await llm.chat(
         model=model, messages=[{"role": "user", "content": prompt}],
         options=options, think=False, format=CHECK_FORMAT,
     )
     try:
-        return all(json.loads(reply.message.content).values())
-    except (ValueError, AttributeError):  # unreadable verdict: do not trust the answer
+        verdict = json.loads(reply.message.content)
+        return all(verdict[check] for check in CHECKS)
+    except (ValueError, KeyError, TypeError):  # unreadable verdict: do not trust the answer
         return False
+
+
+async def answer_one_by_one(llm, model, options, question, answer, passages):
+    """The first answer was wrong: try the best passages one at a time, so they cannot be mixed up.
+
+    Every try has to pass the same check; if none does, the answer is "not enough information".
+    """
+    language = language_of(question)
+    for passage in passages:
+        prompt = passages_prompt([passage], question)
+        reply = await llm.chat(
+            model=model, messages=[{"role": "user", "content": prompt}], options=options, think=False,
+        )
+        answer.sources = [passage]
+        finish(answer, (reply.message.content or "").strip() or not_enough(language), language)
+        if answer.sources and await is_right(llm, model, options, question, answer):
+            return
+    finish(answer, not_enough(language), language)
 
 
 async def ask_async(question, model=None, history=()):
@@ -151,7 +197,7 @@ async def ask_async(question, model=None, history=()):
     cfg = load_config()["llm"]
     model = model or cfg["default_model"]
     language = language_of(question)
-    options = {"temperature": 0, "num_ctx": cfg["num_ctx"], "num_predict": cfg["num_predict"]}
+    options = {"temperature": 0, "num_ctx": cfg["num_ctx"], "num_predict": cfg["num_predict"], "seed": 1}
     messages = [
         {"role": "system", "content": f"{SYSTEM}\n5. {LANGUAGE_RULE[language]}"},
         *[{"role": m["role"], "content": m["content"]} for m in list(history)[-4:]],
@@ -159,6 +205,9 @@ async def ask_async(question, model=None, history=()):
     ]
     llm = ollama.AsyncClient()
     answer = Answer(text="")
+
+    if OTHER_LICENCE.search(question):
+        return finish(answer, not_enough(language), language)
 
     async with Client(SERVER) as client:
         tools = ollama_tools(await client.list_tools())
@@ -171,9 +220,10 @@ async def ask_async(question, model=None, history=()):
             if not reply.tool_calls:
                 text = (reply.content or "").strip() or "ما قدرت أجاوب، جرّب صياغة ثانية."
                 if answer.tools or GREETING.match(question):
+                    passages = answer.sources
                     finish(answer, text, language)
                     if answer.sources and not await is_right(llm, model, options, question, answer):
-                        finish(answer, not_enough(language), language)
+                        await answer_one_by_one(llm, model, options, question, answer, passages)
                     return answer
                 # It wants to answer from its own memory: look in the documents instead.
                 calls = [("search_regulations", {})]

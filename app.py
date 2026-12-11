@@ -3,6 +3,7 @@
 Run:  .venv\\Scripts\\streamlit run app.py
 """
 
+import base64
 import sys
 from pathlib import Path
 
@@ -26,6 +27,8 @@ LABELS = {name: CFG["weights"][name]["label"] for name in mcda.CRITERIA}
 SCORE_COLORS = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]  # light to dark
 SITE_COLOR, CHARGER_COLOR, EXCLUDED_COLOR, INK = "#f47230", "#00b894", "#9c9c9c", "#191919"
 
+BLANK_TILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
 # Three colour groups at most, so that they stay easy to tell apart.
 LANDUSE_GROUPS = {
     "تجاري ومواقف سيارات": (["commercial", "parking"], "#f47230"),
@@ -35,7 +38,7 @@ LANDUSE_GROUPS = {
 EXAMPLES = [
     "شو أفضل 3 مواقع لشواحن جديدة؟",
     "قيّم موقع جامعة النجاح لشاحن",
-    "قديش مدة الترخيص؟",
+    "قديش مدة ترخيص محطة الشحن؟",
     "لو خلينا وزن السكان 50 شو بتصير أفضل المواقع؟",
 ]
 
@@ -100,6 +103,17 @@ def chat_models():
 
 # ---------- map ----------
 
+@st.cache_data
+def local_leaflet():
+    """The Leaflet map library from assets/ instead of the internet, as (js, css) links."""
+    folder = Path(__file__).resolve().parent / "assets" / "leaflet"
+
+    def link(name, mime):
+        return f"data:{mime};base64,{base64.b64encode((folder / name).read_bytes()).decode()}"
+
+    return link("leaflet.js", "text/javascript"), link("leaflet.css", "text/css")
+
+
 def number_icon(text, color, ink):
     return folium.DivIcon(
         icon_size=(26, 26), icon_anchor=(13, 13),
@@ -110,16 +124,23 @@ def number_icon(text, color, ink):
 
 
 def build_map(grid, sites, rows, shown):
-    fmap = folium.Map(tiles=None, prefer_canvas=True)
-    folium.TileLayer("Esri.WorldGrayCanvas", max_native_zoom=16, max_zoom=19).add_to(fmap)
-    xmin, ymin, xmax, ymax = load("study_area").to_crs(CRS_GEO).total_bounds
-    fmap.fit_bounds([[ymin, xmin], [ymax, xmax]])
+    # Opens on Nablus city; the towns around it are a little zoom-out away.
+    landuse = load("landuse")
+    city = pd.concat([landuse[landuse["community"] == "نابلس"].geometry, load("chargers").geometry])
+    xmin, ymin, xmax, ymax = city.to_crs(CRS_GEO).total_bounds
+    fmap = folium.Map([(ymin + ymax) / 2, (xmin + xmax) / 2], zoom_start=13, tiles=None, prefer_canvas=True)
+    js, css = local_leaflet()
+    fmap.default_js, fmap.default_css = [("leaflet", js)], [("leaflet_css", css)]
+    # The background is the only thing that needs the internet. Everything else on the map must
+    # stay local (no folium.Icon, no colormap.add_to: they download files), or it fails offline.
+    folium.TileLayer(
+        "Esri.WorldGrayCanvas", max_native_zoom=16, max_zoom=19, error_tile_url=BLANK_TILE,
+    ).add_to(fmap)
 
     if "score" in shown:
         cells = grid[["score", "excluded", "landuse", "community", "geometry"]].to_crs(CRS_GEO)
         cells["percent"] = cells["score"].mul(100).round().astype(int)
         colors = branca.colormap.LinearColormap(SCORE_COLORS, vmin=0, vmax=100)
-        colors.caption = "Suitability score (%)"
         folium.GeoJson(
             cells.drop(columns="score"),
             style_function=lambda f: {
@@ -132,7 +153,6 @@ def build_map(grid, sites, rows, shown):
                 style="direction:rtl",
             ),
         ).add_to(fmap)
-        colors.add_to(fmap)
 
     if "landuse" in shown:
         for name, shape in landuse_groups().items():
@@ -163,7 +183,7 @@ def build_map(grid, sites, rows, shown):
             ).add_to(fmap)
 
     for lat, lon, name in st.session_state.get("chat_points", []):
-        folium.Marker([lat, lon], tooltip=name, icon=folium.Icon(color="black", icon="comment")).add_to(fmap)
+        folium.Marker([lat, lon], tooltip=name, icon=number_icon("★", INK, "#fff")).add_to(fmap)
     return fmap
 
 
@@ -227,12 +247,17 @@ with tab_map:
     if weights != DEFAULTS:
         total = sum(weights.values())
         st.info("هاي النتيجة بأوزان معدّلة: " + "، ".join(f"{LABELS[k]} {v / total:.0%}" for k, v in weights.items()))
-    legend = ["🟠 موقع مقترح", "🟢 شاحن موجود", "الأزرق الغامق أنسب، والرمادي مستثنى"]
+    legend = ["🟠 موقع مقترح", "🟢 شاحن موجود", "الرمادي مستثنى"]
     if "landuse" in shown:
         legend.append("استعمالات الأراضي: برتقالي = تجاري ومواقف، أزرق = عام وصناعي، أخضر = مستثنى")
     if st.session_state.get("chat_points"):
-        legend.append("⚫ نتيجة آخر سؤال بالمحادثة")
+        legend.append("★ نتيجة آخر سؤال بالمحادثة")
     st.caption(" | ".join(legend))
+    if "score" in shown:
+        st.html(f"""<div style="display:flex;gap:8px;align-items:center;font-size:14px">
+          <span>علامة الملاءمة: 0%</span>
+          <div style="width:220px;height:12px;border-radius:4px;opacity:.75;
+               background:linear-gradient(to left,{",".join(SCORE_COLORS)})"></div><span>100%</span></div>""")
     st_folium(build_map(grid, sites, rows, shown), height=600, use_container_width=True, returned_objects=[])
 
 
