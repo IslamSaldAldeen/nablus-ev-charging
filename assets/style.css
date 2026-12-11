@@ -1,0 +1,128 @@
+/* Look of the Streamlit page. Colours and font are in .streamlit/config.toml. */
+
+/* ---------- page ---------- */
+/* The app adds the direction (rtl or ltr); the rest only says "start" and "end", so it works both ways. */
+.stApp p, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp label { text-align: start; }
+[data-testid="stSlider"] [data-baseweb="slider"], [data-testid="stDataFrame"],
+iframe, code, pre { direction: ltr; }
+.block-container { padding: 1.5rem 2rem 2rem; max-width: 1500px; }
+
+/* Streamlit's own header, menu and footer. The button that reopens the sidebar stays. */
+#MainMenu, footer { display: none; }
+header[data-testid="stHeader"] { visibility: hidden; background: none; }
+[data-testid="stExpandSidebarButton"] { visibility: visible; }
+
+.icon { font-family: "Material Symbols Rounded"; font-weight: 400; line-height: 1; direction: ltr; }
+.page-title { font-size: 1.65rem; font-weight: 700; line-height: 1.4; }
+.page-sub { color: #5B6576; font-size: .9rem; }
+
+/* ---------- sidebar ---------- */
+[data-testid="stSidebar"] { width: 300px !important; min-width: 300px; }
+[data-testid="stSidebarHeader"] { height: 1.5rem; min-height: 0; padding: 0; margin: 0; }
+[data-testid="stSidebarCollapseButton"] { display: none; }
+[data-testid="stSidebarUserContent"] { padding: 0 1.25rem 1.5rem; }
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .55rem; }
+.brand { display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem; }
+.brand .icon { background: #1D6FD8; color: #fff; border-radius: 12px; width: 44px; height: 44px;
+  font-size: 24px; display: grid; place-items: center; }
+.brand b { font-size: 1.05rem; display: block; line-height: 1.5; }
+.brand small, .side-title { color: #A9B6C6; }
+.brand small { font-size: .75rem; }
+.side-title { font-size: .78rem; font-weight: 600; display: flex; justify-content: space-between; margin-top: .6rem; }
+.side-title .ok { color: #7BD88F; }
+.side-title .warn { color: #FFB26B; }
+.dot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #40C057; margin-inline-end: 6px; }
+
+/* Layer switches: colour square and name on the right, switch on the left */
+[class*="st-key-layer_"] label { width: 100%; flex-direction: row-reverse; justify-content: space-between; }
+[class*="st-key-layer_"], [class*="st-key-layer_"] [data-testid="stCheckbox"] { width: 100%; }
+[class*="st-key-layer_"] label p::before { content: ""; display: inline-block; width: 10px; height: 10px;
+  border-radius: 3px; margin-inline-end: 10px; background: var(--square); }
+.st-key-layer_score { --square: #3B82F6; }
+.st-key-layer_sites { --square: #E8590C; }
+.st-key-layer_chargers { --square: #2F9E44; }
+.st-key-layer_roads { --square: #94A3B8; }
+.st-key-layer_landuse { --square: #FFD166; }
+.st-key-layer_attractors { --square: #CBD5E1; }
+
+/* The knob of a switch always moves from left to right */
+[data-testid="stCheckbox"] label > div:first-of-type { direction: ltr; }
+
+/* Weights: name and value in one row, above the slider */
+.weight { display: flex; justify-content: space-between; align-items: center; font-size: .85rem; margin-bottom: -.75rem; }
+.weight b { background: #1A2F4A; color: #9CC4FF; border-radius: 6px; padding: 0 .5rem; direction: ltr; }
+[data-testid="stSidebar"] [data-testid="stSliderThumbValue"],
+[data-testid="stSidebar"] [data-testid="stSliderTickBar"] { display: none; }
+
+/* ---------- navigation ---------- */
+.st-key-page [role="radiogroup"], .st-key-lang [role="radiogroup"] { background: #E4E9F0; border-radius: 14px; padding: 4px; gap: 4px; }
+.st-key-page button, .st-key-lang button { border: 0 !important; background: transparent !important; color: #5B6576; border-radius: 10px !important; margin: 0 !important; }
+.st-key-page button[aria-checked="true"], .st-key-lang button[aria-checked="true"] { background: #fff !important; color: #0F172A; box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+/* ---------- cards ---------- */
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+.kpi, .source, [class*="st-key-card_"], .st-key-site_list { background: #fff; border: 1px solid #E6EAF0; border-radius: 16px; }
+.kpi { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.15rem; }
+.kpi .icon { width: 44px; height: 44px; border-radius: 12px; font-size: 24px; display: grid; place-items: center; flex: none; }
+.kpi small { color: #5B6576; font-size: .82rem; display: block; }
+.kpi b { font-size: 1.6rem; line-height: 1.2; }
+[class*="st-key-card_"] { padding: 1.1rem 1.15rem; }
+[class*="st-key-card_"] h3, .st-key-site_list h3 { font-size: 1.05rem; padding: 0 0 .35rem; font-weight: 700; }
+
+/* ---------- map ---------- */
+.st-key-map_card { position: relative; border: 1px solid #E6EAF0; border-radius: 16px; overflow: hidden; background: #fff; gap: 0; }
+.st-key-map_card iframe { display: block; }
+.st-key-map_legend { position: absolute; inset-inline-start: 14px; bottom: 26px; width: 205px; z-index: 5; pointer-events: none; }
+.legend { background: rgba(255, 255, 255, .94); border-radius: 12px; padding: .7rem .9rem; font-size: .78rem; color: #334155; }
+.legend .bar { height: 8px; border-radius: 4px; margin: .5rem 0 .2rem;
+  background: linear-gradient(var(--end), #DBEAFE, #93C5FD, #3B82F6, #1D4ED8, #1E3A8A); }
+.legend .ends { display: flex; justify-content: space-between; color: #5B6576; margin-bottom: .3rem; }
+.legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-inline-end: 8px; vertical-align: middle; }
+.legend .row { margin-top: .25rem; }
+
+/* Best sites: each card has an invisible button on top of it */
+.st-key-site_list { padding: .9rem .75rem; }
+[class*="st-key-pick_"] { position: relative; }
+[class*="st-key-zoom_"] { position: absolute !important; inset: 0; }
+[class*="st-key-zoom_"] * { width: 100%; height: 100%; }
+[class*="st-key-zoom_"] button { opacity: 0; }
+.site { border: 1px solid #E6EAF0; border-radius: 12px; padding: .65rem .75rem; }
+.site.on, [class*="st-key-pick_"]:hover .site, [class*="st-key-pick_"]:focus-within .site { border-color: #F3B083; background: #FFF4EC; }
+.site .top { display: flex; align-items: center; gap: .5rem; font-size: .88rem; font-weight: 600; }
+.site .num { background: #E8590C; color: #fff; border-radius: 50%; width: 26px; height: 26px; display: grid;
+  place-items: center; flex: none; font-size: .8rem; }
+.site .val { font-family: inherit; margin-inline-start: auto; color: #1D6FD8; font-weight: 700; }
+.site .track { background: #EEF2F7; height: 6px; border-radius: 3px; margin-top: .5rem; }
+.site .track div { background: #3B82F6; height: 100%; border-radius: 3px; }
+.hint { color: #5B6576; font-size: .76rem; }
+
+/* ---------- chat ---------- */
+.st-key-card_chat > * { max-width: 860px; width: 100%; margin-inline: auto; }
+[class*="st-key-msg_"] [data-testid="stChatMessage"] { background: transparent; padding: 0; gap: .75rem; }
+[class*="st-key-msg_user"] [data-testid="stChatMessage"] > :first-child { display: none; }
+[class*="st-key-msg_user"] [data-testid="stChatMessageContent"] { background: #1D6FD8; color: #fff; flex: none;
+  width: fit-content; max-width: 80%; border-radius: 16px; border-end-start-radius: 4px; padding: .5rem 1rem; margin: 0; }
+[class*="st-key-msg_bot"] [data-testid="stChatMessage"] > :first-child { background: #0F1E2E; color: #9CC4FF;
+  border-radius: 12px; width: 36px; height: 36px; border: 0; }
+[class*="st-key-msg_bot"] [data-testid="stChatMessageAvatarCustom"] span { color: #9CC4FF; }
+[class*="st-key-msg_bot"] li { margin-inline-start: 1.4rem; }
+[class*="st-key-msg_bot"] [data-testid="stChatMessageContent"] { background: #F5F7FA; border: 1px solid #E6EAF0;
+  border-radius: 16px; border-start-start-radius: 4px; padding: .75rem 1.1rem; margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip { background: #fff; border: 1px solid #CBD5E1; border-radius: 999px; padding: .2rem .75rem; font-size: .76rem;
+  color: #475569; display: inline-flex; align-items: center; gap: .35rem; cursor: help; }
+.chip .icon { font-size: 15px; color: #1D6FD8; }
+[class*="st-key-show_"] button { min-height: 0; padding: .2rem .8rem; }
+[class*="st-key-show_"] button p, .st-key-examples button p { font-size: .8rem; }
+.st-key-examples { border-top: 1px solid #E6EAF0; padding-top: .9rem; }
+.st-key-examples button { border-radius: 999px; background: #F1F4F8; min-height: 0; padding: .25rem .9rem; }
+
+/* ---------- sources ---------- */
+.sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 1rem; }
+.source { padding: 1.1rem 1.15rem; }
+.source .head { display: flex; justify-content: space-between; align-items: center; font-size: .78rem; color: #5B6576; }
+.source .badge { border-radius: 8px; padding: .1rem .6rem; font-weight: 600; }
+.source b { display: block; margin: .6rem 0 .35rem; line-height: 1.6; }
+.source p { color: #5B6576; font-size: .85rem; line-height: 1.75; margin: 0; }
+.source a { color: #1D6FD8; }

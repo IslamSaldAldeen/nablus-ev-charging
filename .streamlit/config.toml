@@ -6,4 +6,17 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#257de0"
+font = "'IBM Plex Sans Arabic':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+primaryColor = "#1D6FD8"
+backgroundColor = "#F3F5F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E6EAF0"
+baseRadius = "12px"
+
+[theme.sidebar]
+primaryColor = "#3B82F6"
+backgroundColor = "#0F1E2E"
+secondaryBackgroundColor = "#1A2B3F"
+textColor = "#E6ECF3"
+borderColor = "#2A3D54"
