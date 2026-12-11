@@ -99,3 +99,10 @@ rag:
     ev_charging_stations_regulation_7_2022.pdf: نظام محطات شحن المركبات الكهربائية رقم (7) لسنة 2022
     buildings_outside_master_plans_regulation_1_2016.pdf: نظام الأبنية والتنظيم للأراضي خارج حدود المخططات الهيكلية رقم (1) لسنة 2016
     local_authorities_law_1_1997.pdf: قانون الهيئات المحلية الفلسطينية رقم (1) لسنة 1997
+
+llm:
+  default_model: qwen3.5:4b
+  fallback_model: qwen2.5:3b   # faster, a little less accurate
+  num_ctx: 8192              # room for the tool list and the regulation passages
+  num_predict: 700           # stops a model that keeps repeating itself
+  max_tool_rounds: 4

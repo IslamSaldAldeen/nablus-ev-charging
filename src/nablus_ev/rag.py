@@ -30,6 +30,7 @@ DIALECT = {
     "كازية": "محطة محروقات", "الكازية": "محطة المحروقات", "كهربا": "كهرباء", "الكهربا": "الكهرباء",
     "شاحن": "محطة شحن", "الشاحن": "محطة الشحن", "بالبيت": "في مكان السكن", "البيت": "مكان السكن",
     "رفضوا": "رفض", "تأمين": "بوليصة تأمين", "أركب": "تركيب", "أحط": "تركيب",
+    "العقوبة": "إجراءات المخالفة",
 }
 
 
@@ -70,7 +71,10 @@ def make_chunks(cfg):
 
 
 def embed(texts, model):
-    vectors = np.array(ollama.embed(model=model, input=[normalise(t) for t in texts]).embeddings)
+    # A single question is fast on the CPU, which leaves the small GPU to the chat model.
+    options = {"num_gpu": 0} if len(texts) == 1 else {}
+    vectors = np.array(ollama.embed(model=model, input=[normalise(t) for t in texts],
+                                   options=options).embeddings)
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
