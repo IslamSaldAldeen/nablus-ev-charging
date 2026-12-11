@@ -4,6 +4,7 @@ Run alone (for any MCP client):  .venv\\Scripts\\python src\\nablus_ev\\mcp_serv
 The agent (agent.py) starts it by itself.
 """
 
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -11,13 +12,14 @@ from typing import Literal
 
 import geopandas as gpd
 import pandas as pd
+import yaml
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from shapely.geometry import Point
+from shapely.geometry import MultiPoint, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev import mcda, rag  # noqa: E402
-from nablus_ev.config import COMMUNITIES, CRS_GEO, CRS_METRIC, RAW, load_config  # noqa: E402
+from nablus_ev.config import COMMUNITIES, CRS_GEO, CRS_METRIC, RAW, ROOT, load_config  # noqa: E402
 
 mcp = FastMCP("nablus-ev")
 
@@ -84,6 +86,42 @@ def street_near(point, limit=100):
     return best_name(roads.loc[distance.idxmin()])
 
 
+def place_key(name):
+    """A place name without the differences that do not matter: الـ, spelling, capital letters."""
+    words = re.findall(r"\w+", rag.normalise(name).lower().replace("'", ""))
+    return " ".join(w.removeprefix("ال") for w in words)
+
+
+def osm_place(name):
+    """The point of a place, from its exact name in OpenStreetMap."""
+    pois = layer("pois")
+    return pois[(pois["name_ar"] == name) | (pois["name"] == name)].geometry.iloc[0]
+
+
+def known_place(place):
+    """Name in OpenStreetMap of a well-known place (config.yaml), or None."""
+    wanted = place_key(place)
+    for name, aliases in config()["places"].items():
+        if wanted in {place_key(n) for n in [name, *aliases]}:
+            return name
+    return None
+
+
+def area_of(place):
+    """Shape and name of what people mean by "near X": a place, all hospitals, a whole town..."""
+    wanted = place_key(place)
+    for name, group in config()["place_groups"].items():
+        if wanted in {place_key(w) for w in group["words"]}:
+            return MultiPoint([osm_place(p) for p in group["places"]]), name
+    landuse = layer("landuse")
+    if wanted in {place_key(n) for n in ("البلدة القديمة", "Old City", "the Old City")}:
+        return landuse[landuse["landuse"] == "منطقة البلدة القديمة"].union_all(), "البلدة القديمة"
+    town = landuse[landuse["community"].map(place_key) == place_key(arabic_town(place))]
+    if len(town):
+        return town.union_all(), town["community"].iloc[0]
+    return locate(place, None, None)
+
+
 def locate(place, lat, lon):
     """A point from coordinates, or from a place name known to OpenStreetMap."""
     if lat is not None and lon is not None:
@@ -91,6 +129,9 @@ def locate(place, lat, lon):
         return point, f"{lat}, {lon}"
     if not place:
         raise ToolError("أعطِ اسم مكان أو إحداثيات lat و lon")
+    known = known_place(place)
+    if known:
+        return osm_place(known), known
     wanted = rag.normalise(place).split()
     for name in ("pois", "roads", "chargers"):
         table = layer(name)
@@ -108,13 +149,33 @@ def locate(place, lat, lon):
     raise ToolError(f"لم أجد مكانًا باسم '{place}'. جرّب اسمًا آخر أو أعطِ الإحداثيات")
 
 
+def tell_apart(sites, names):
+    """Add a direction (or a number) to sites that have the same name."""
+    names = list(names)
+    for name in {n for n in names if n and names.count(n) > 1}:
+        same = [i for i, n in enumerate(names) if n == name]
+        points = [sites.geometry.iloc[i] for i in same]
+        if len(same) == 2:
+            dx, dy = points[0].x - points[1].x, points[0].y - points[1].y
+            if abs(dy) >= abs(dx):
+                marks = ("شمال", "جنوب") if dy > 0 else ("جنوب", "شمال")
+            else:
+                marks = ("شرق", "غرب") if dx > 0 else ("غرب", "شرق")
+        else:
+            marks = range(1, len(same) + 1)
+        for i, mark in zip(same, marks):
+            names[i] = f"{name} ({mark})"
+    return names
+
+
 def describe_sites(sites):
     rows = []
-    for site in sites.itertuples():
+    names = tell_apart(sites, [street_near(g) for g in sites.geometry])
+    for site, street in zip(sites.itertuples(), names):
         rows.append({
             "rank": site.rank,
             "score_percent": round(site.score * 100),
-            "street": street_near(site.geometry),
+            "street": street,
             "community": site.community,
             "landuse": site.landuse,
             "meters_to_nearest_charger": round(site.dist_charger_m),
@@ -137,13 +198,34 @@ def arabic_town(name):
 
 
 @mcp.tool
-def top_sites(n: int = 5, min_spacing_m: int = 500) -> dict:
+def top_sites(n: int = 5, min_spacing_m: int = 500, near: str | None = None, within_m: int | None = None) -> dict:
     """Best locations for NEW electric-vehicle chargers, ranked by the suitability analysis.
-    Use for questions such as: أفضل المواقع، وين نحط شاحن، أنسب مكان."""
-    n = max(1, min(n, 20))
-    sites = mcda.top_sites(layer("mcda_grid"), n, max(0, min_spacing_m))
-    return {"sites": describe_sites(sites), "note": "كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
-            "note_en": "Each site is a 100 m square and needs a field visit"}
+    Use for questions such as: أفضل المواقع، وين نحط شاحن، أنسب مكان.
+    near: ONLY when the question names a place (قريب من، جنب، حوالين، في): copy its name as written,
+    e.g. جامعة النجاح, مستشفى رفيديا, المستشفيات, بيت فوريك. within_m: distance from it, if given."""
+    # The model sometimes sends 0 here, which would give ten cells of the same place.
+    n, spacing = max(1, min(n, 20)), max(config()["mcda"]["min_spacing_m"], min_spacing_m)
+    grid = layer("mcda_grid")
+    if not near:
+        # Named among the ten best, so that a site has the same name in every answer.
+        rows = describe_sites(mcda.top_sites(grid, max(n, config()["mcda"]["top_n"]), spacing))[:n]
+        return {"sites": rows, "note": "كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
+                "note_en": "Each site is a 100 m square and needs a field visit"}
+
+    area, name = area_of(near)
+    limit = within_m or config()["near_m"]
+    distance = grid.geometry.centroid.distance(area)
+    sites = mcda.top_sites(grid[distance <= limit], n, spacing)
+    rows = describe_sites(sites)
+    for row, cell in zip(rows, sites["cell_id"]):
+        row["meters_from_place"] = round(distance[grid["cell_id"] == cell].iloc[0])
+    result = {"near": name, "within_m": limit, "sites": rows}
+    if not rows:
+        result["message"] = f"لا يوجد موقع مناسب ضمن {limit} متر من {name} داخل منطقة الدراسة"
+    return result | {
+        "note": f"المواقع ضمن {limit} متر من {name}. كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
+        "note_en": f"Sites within {limit} m of {near}. Each one is a 100 m square and needs a field visit",
+    }
 
 
 @mcp.tool
@@ -194,7 +276,7 @@ def count_features(kind: Kind, community: str | None = None) -> dict:
 
 @mcp.tool
 def nearest(kind: Kind, place: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
-    """The nearest place of one kind (e.g. the nearest ev_charger or fuel station) to a location,
+    """The nearest EXISTING place of one kind (not for suggesting new sites) (e.g. the nearest ev_charger or fuel station) to a location,
     given by place name in Arabic or by coordinates. Straight-line distance."""
     point, name = locate(place, lat, lon)
     candidates = places(kind)
@@ -256,6 +338,38 @@ def search_regulations(question: str) -> dict:
         for i, p in enumerate(result["passages"], 1)
     ]
     return result
+
+
+@lru_cache
+def regulation_articles():
+    """The articles of the charging regulation, as sources: {article: {citation, text}}."""
+    steps = yaml.safe_load((ROOT / "data" / "licensing_steps.yaml").read_text("utf-8"))
+    chunks = [c for c in rag.make_chunks(config(), steps["document"])]
+    articles = {}
+    for number in dict.fromkeys(c["article"] for c in chunks):
+        parts = [c for c in chunks if c["article"] == number]
+        whole = parts[0] | {"page_end": parts[-1]["page_end"]}
+        articles[int(number)] = {"citation": rag.citation(whole), "text": "\n".join(c["text"] for c in parts)}
+    return articles
+
+
+@mcp.tool
+def licensing_steps(language: Literal["ar", "en"] = "ar") -> dict:
+    """All the steps and documents to set up a PUBLIC charging station, from regulation 7/2022:
+    شو بلزم أعمل عشان أركب شاحن عام، خطوات التصريح والترخيص."""
+    guide = yaml.safe_load((ROOT / "data" / "licensing_steps.yaml").read_text("utf-8"))
+    used = sorted({a for step in [*guide["steps"], guide["note"]] for a in step["articles"]})
+    number = {article: i for i, article in enumerate(used, 1)}
+
+    def line(step):
+        return step[language] + " " + "".join(f"[{number[a]}]" for a in step["articles"])
+
+    return {
+        "intro": guide["intro"][language],
+        "steps": [line(step) for step in guide["steps"]],
+        "note_home_charger": line(guide["note"]),
+        "passages": [{"number": number[a], **regulation_articles()[a]} for a in used],
+    }
 
 
 @mcp.tool

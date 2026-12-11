@@ -1,0 +1,34 @@
+# What to do to set up a public (commercial) charging station, written out from
+# regulation 7/2022 so that the assistant gives the whole procedure and nothing else.
+# Each step names the articles it comes from; tests/test_licensing.py checks them.
+
+document: ev_charging_stations_regulation_7_2022.pdf
+
+intro:
+  ar: "عشان تركّب محطة شحن عامة (تجارية) لازم **تصريح** قبل التركيب و**ترخيص** قبل التشغيل:"
+  en: "A public (commercial) charging station needs a **permit** before installation and a **licence** before operation:"
+
+steps:
+  - articles: [3, 4]
+    ar: "**مقدّم الطلب:** لازم يكون شخص اعتباري (شركة أو مؤسسة مسجّلة)، وممنوع تبدأ التركيب قبل التصريح."
+    en: "**Applicant:** must be a legal entity (a registered company or institution). Installation must not start before the permit."
+  - articles: [4]
+    ar: "**جهّز الأوراق:**\n   - موافقة خطية من شركة توزيع الكهرباء على الربط بالشبكة، باشتراك وعداد ذكي منفصل (معفاة منها المحطة اللي بتشتغل على طاقة متجددة ومش مربوطة بالشبكة).\n   - خطة عمل: عدد وحدات الشحن، موقع المحطة ونوعها، وصف الموقع ومصادر الخطورة حواليه، الفولتية، وطريقة الشحن.\n   - مخطط هندسي مبدئي من مكتب هندسي مسجّل، مصادق عليه من نقابة المهندسين.\n   - مخطط تنظيمي لأماكن وحدات الشحن، مصادق عليه من الهيئة المحلية (البلدية)."
+    en: "**Prepare the documents:**\n   - Written approval from the electricity distribution company to connect to the grid, with a separate subscription and smart meter (not needed for an off-grid station running on renewable energy).\n   - A work plan: number of charging units, location and type of the station, the site and the hazards around it, voltage, and charging method.\n   - A preliminary engineering drawing by a registered office, certified by the Engineers Association.\n   - A layout plan of the charging units, certified by the local authority (municipality)."
+  - articles: [4, 5]
+    ar: "**قدّم طلب التصريح** لمجلس تنظيم قطاع الكهرباء: بيرفع توصيته خلال 7 أيام، وسلطة الطاقة بتصدر التصريح خلال 14 يوم من التوصية."
+    en: "**Apply for the permit** to the Electricity Regulatory Council: it makes its recommendation within 7 days, and the Energy Authority issues the permit within 14 days of that."
+  - articles: [6, 7, 8]
+    ar: "**ركّب المحطة خلال 6 أشهر** (ممكن تتمدد 3 أشهر) مع شركة متخصصة، مع الالتزام بتعليمات الدفاع المدني وشروط السلامة، وبجدار إسمنتي مسلح إذا كانت جوا محطة محروقات."
+    en: "**Install the station within 6 months** (can be extended by 3) through a specialised company, following Civil Defence instructions and the safety conditions, with a reinforced concrete wall if it is inside a fuel station."
+  - articles: [10]
+    ar: "**احصل على الترخيص:** بعد 7 أيام من انتهاء التركيب المجلس بيتحقق وبيرفع توصية، وسلطة الطاقة بتصدر الترخيص خلال 14 يوم. مدته 5 سنوات، وبتتجدد لمرة واحدة."
+    en: "**Get the licence:** 7 days after installation ends the Council checks and recommends it, and the Energy Authority issues it within 14 days. It is valid for 5 years and can be renewed once."
+  - articles: [11]
+    ar: "**وقت التشغيل:** خطة تشغيل وصيانة، وبوليصة تأمين سارية طول مدة عمل المحطة."
+    en: "**While operating:** keep an operation and maintenance plan, and insurance that stays valid as long as the station works."
+
+note:
+  articles: [15]
+  ar: "الشاحن الفردي للاستخدام الشخصي ما بده تصريح ولا ترخيص."
+  en: "An individual charger for personal use needs neither a permit nor a licence."

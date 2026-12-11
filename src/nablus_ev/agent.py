@@ -16,7 +16,7 @@ from fastmcp.exceptions import ToolError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev.config import load_config  # noqa: E402
-from nablus_ev.rag import NOT_ENOUGH, to_formal  # noqa: E402
+from nablus_ev.rag import NOT_ENOUGH, normalise, to_formal  # noqa: E402
 
 SERVER = Path(__file__).with_name("mcp_server.py")
 
@@ -47,6 +47,23 @@ YES_NO = re.compile(r"^(?!.*\b(كم|ما|من الذي|أين|متى)\b).*هل (
 OTHER_LICENCE = re.compile(
     r"(رخص[ةه]|ترخيص)\s+(ال)?(مهن[ةه]?|سواق[ةه]|سياق[ةه]|قياد[ةه]|سيار[ةه]|سلاح|محل|مطعم|دكان)\b"
 )
+# "What do I have to do to set up a public charger?": answered with the whole procedure.
+PROCEDURE = [re.compile(p, re.I) for p in (
+    r"\b(ب?يلزم\w*|بلزم\w*|لازم|المطلوب|مطلوب|كيف|خطوات|الخطوات|اجراءات|الاجراءات|اعمل|steps?|procedure|how (do|can|to)|what (do|should|must)|need to)\b",
+    r"\b(ا?ركب|تركيب|بركب|نركب|افتح|فتح|نفتح|انشئ|انشاء|اعمل|احط|ارخص|ترخيص|تصريح|install\w*|open\w*|set(ting)? up|build|start|licen[cs]\w*|permit)\b",
+    r"(شاحن|شواحن|محط[ةه] ال?شحن|محط[ةه] شحن|charger|charging station)",
+)]
+# ...unless it asks about one detail, about where to put it, or about a charger at home.
+NOT_PROCEDURE = re.compile(
+    r"\b(قديش|كم|مده|متي|مين|وين|اين|مكان|موقع|مواقع|افضل|انسب|ارتفاع|مسافه|نصف قطر|عقوبه|العقوبه|غرامه|رسوم|سعر|اسعار"
+    r"|بالبيت|البيت|بيتي|بيت|شخصي|فردي|السكن|كازيه|اجدد|تجديد|how (long|much|many|far|high)|where|when|who|best|home|personal|private|house|renew\w*)\b", re.I)
+
+
+def asks_for_procedure(question):
+    text = normalise(question)
+    return all(p.search(text) for p in PROCEDURE) and not NOT_PROCEDURE.search(text)
+
+
 YES_NO_RULE = "ابدأ بـ\"نعم\" أو \"لا\" حسب الفعل المسؤول عنه بالضبط: إذا كان النص يمنعه فالجواب \"لا\". ثم اذكر الشرط.\n- "
 
 # A second look at a legal answer, before the user sees it.
@@ -221,7 +238,17 @@ async def ask_async(question, model=None, history=()):
         return finish(answer, not_enough(language), language)
 
     async with Client(SERVER) as client:
-        tools = ollama_tools(await client.list_tools())
+        if asks_for_procedure(question):
+            # Too long for a small model to retell without mistakes: the tool's own words are the answer.
+            result = await call(client, "licensing_steps", {"language": language})
+            answer.tools.append({"name": "licensing_steps", "arguments": {"language": language}, "result": result})
+            answer.sources = result["passages"]
+            steps = "\n".join(f"{i}. {step}" for i, step in enumerate(result["steps"], 1))
+            answer.text = f"{result['intro']}\n\n{steps}\n\n{result['note_home_charger']}"
+            return answer
+
+        # The whole procedure has its own path above; offered here, it would be used for every legal question.
+        tools = ollama_tools(t for t in await client.list_tools() if t.name != "licensing_steps")
         for round_number in range(cfg["max_tool_rounds"] + 1):
             last_round = round_number == cfg["max_tool_rounds"]
             reply = (await llm.chat(

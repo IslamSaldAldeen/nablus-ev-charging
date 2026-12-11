@@ -79,3 +79,27 @@ def test_english_licence_and_permit_are_not_mixed_up(question, expected):
     for messages in (history, ()):
         answer = ask(question, history=messages)
         assert re.search(expected, answer.text, re.I), answer.text
+
+
+@pytest.mark.parametrize("question, near", [
+    ("أفضل مواقع قريبة من جامعة النجاح", "جامعة النجاح الوطنية - الحرم الجديد"),
+    ("وين أنسب مكان لشاحن جنب مستشفى رفيديا؟", "مستشفى رفيديا"),
+    ("شو أفضل 3 مواقع حوالين المستشفيات؟", "المستشفيات"),
+    ("What are the best charger sites near An-Najah University?", "جامعة النجاح الوطنية - الحرم الجديد"),
+])
+def test_best_sites_near_a_place(question, near):
+    answer = ask(question)
+    assert [t["name"] for t in answer.tools] == ["top_sites"], answer.tools
+    result = answer.tools[0]["result"]
+    assert result["near"] == near
+    assert all(s["meters_from_place"] <= 1000 for s in result["sites"])
+    best = result["sites"][0]  # an English answer may translate the street name
+    assert str(best["score_percent"]) in answer.text, answer.text
+    assert best["street"] in answer.text or language_of(question) == "en", answer.text
+
+
+def test_steps_to_set_up_a_public_charger():
+    answer = ask("شو بلزم أعمل إذا بدي أركّب شاحن عام")
+    for needed in ("تصريح", "ترخيص", "موافقة خطية", "مخطط هندسي", "سلطة الطاقة", "7 أيام", "14 يوم", "6 أشهر", "5 سنوات", "تأمين"):
+        assert needed in answer.text
+    assert answer.sources and all(EV_REGULATION in s["citation"] for s in answer.sources)

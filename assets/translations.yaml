@@ -122,6 +122,10 @@ rating_excellent: {ar: "ممتاز", en: "Excellent"}
 rating_very_good: {ar: "جيد جدًا", en: "Very good"}
 rating_good: {ar: "جيد", en: "Good"}
 rating_weak: {ar: "ضعيف", en: "Weak"}
+side_north: {ar: "شمال", en: "north"}
+side_south: {ar: "جنوب", en: "south"}
+side_east: {ar: "شرق", en: "east"}
+side_west: {ar: "غرب", en: "west"}
 charger_1: {ar: "بجانب كازية كنعان", en: "Beside Kanaan fuel station"}
 charger_2: {ar: "موقف شارع المطحنة (قرب شارع الملك فيصل)", en: "Al-Matahna Street car park (near King Faisal Street)"}
 charger_3: {ar: "موقف مقابل KFC - شارع رفيديا", en: "Car park opposite KFC, Rafidia Street"}

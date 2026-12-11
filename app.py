@@ -119,8 +119,13 @@ def localise(df, categories):
     """Town and land-use names in the chosen language."""
     if lang == "ar":
         return df
-    return df.assign(community=df["community"].replace(town_names()),
-                     landuse=[t(f"category_{c}") for c in categories])
+    df = df.assign(community=df["community"].replace(town_names()),
+                   landuse=[t(f"category_{c}") for c in categories])
+    if "street" in df:  # some names end with a side, in brackets
+        sides = {f"({TRANSLATIONS[f'side_{s}']['ar']})": f"({t(f'side_{s}')})" for s in ("north", "south", "east", "west")}
+        for arabic, english in sides.items():
+            df["street"] = df["street"].str.replace(arabic, english, regex=False)
+    return df
 
 
 @st.cache_data
@@ -128,8 +133,10 @@ def analyse(weights, n):
     """Score the grid with these weights (a tuple, so that Streamlit can cache it)."""
     grid = load("mcda_grid").copy()
     grid["score"] = mcda.score(grid, dict(weights))
-    sites = mcda.top_sites(grid, n, CFG["mcda"]["min_spacing_m"])
-    return grid, sites, pd.DataFrame(describe_sites(sites))
+    # Named among the ten best, so that a site has the same name whatever the number shown.
+    sites = mcda.top_sites(grid, max(n, CFG["mcda"]["top_n"]), CFG["mcda"]["min_spacing_m"])
+    rows = pd.DataFrame(describe_sites(sites))
+    return grid, sites.head(n), rows.head(n)
 
 
 @st.cache_data(ttl=60)

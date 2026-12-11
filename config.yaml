@@ -90,6 +90,34 @@ mcda:
   top_n: 10
   min_spacing_m: 500
 
+# Well-known places, as people say them. Key: the name in OpenStreetMap.
+places:
+  جامعة النجاح الوطنية - الحرم الجديد:
+    [النجاح, جامعة النجاح, جامعة النجاح الوطنية, النجاح الجديدة, الحرم الجديد, Najah, An-Najah University, An-Najah National University]
+  جامعة النجاح الوطنية - الحرم القديم: [النجاح القديمة, جامعة النجاح القديمة, الحرم القديم, An-Najah Old Campus]
+  مستشفى رفيديا: [مستشفى رفيديا الحكومي, Rafidia Hospital]
+  المستشفى الوطني: [الوطني, المستشفى الوطني الحكومي, Watani Hospital, National Hospital]
+  مستشفى جامعة النجاح: [مستشفى النجاح, An-Najah Hospital, An-Najah University Hospital]
+  المستشفى العربي التخصصي: [التخصصي, المستشفى التخصصي, Specialized Arab Hospital, Arab Specialized Hospital]
+  المستشفى الانجيلي العربي: [الإنجيلي, المستشفى الإنجيلي, St Luke's Hospital]
+  مستشفى الاتحاد: [مستشفى الاتحاد النسائي, Al-Ittihad Hospital]
+  جامعة القدس المفتوحة: [القدس المفتوحة, Al-Quds Open University]
+  دوار الشهداء Downtown: [الدوار, دوار الشهداء, وسط البلد, وسط المدينة, مركز المدينة, Martyrs Roundabout, City Centre, City Center, Downtown]
+  المجمع الشرقي: [مجمع السيارات الشرقي, الكراج الشرقي, East Bus Station]
+  المجمع الغربي: [مجمع السيارات الغربي, الكراج الغربي, West Bus Station]
+  ستي مول نابلس يو: [سيتي مول, ستي مول, City Mall]
+
+# Several places at once: "near the hospitals"
+place_groups:
+  المستشفيات:
+    words: [مستشفى, مستشفيات, المستشفيات, hospital, hospitals, the hospitals]
+    places: [مستشفى رفيديا, المستشفى الوطني, مستشفى جامعة النجاح, المستشفى العربي التخصصي, المستشفى الانجيلي العربي, مستشفى الاتحاد]
+  الجامعات:
+    words: [جامعة, جامعات, الجامعات, university, universities, the universities]
+    places: [جامعة النجاح الوطنية - الحرم الجديد, جامعة النجاح الوطنية - الحرم القديم, جامعة القدس المفتوحة]
+
+near_m: 1000                 # "near" a place means within this distance
+
 rag:
   embedding_model: bge-m3
   chunk_chars: 450           # longer articles are split, between sentences

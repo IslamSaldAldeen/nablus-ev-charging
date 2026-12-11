@@ -50,9 +50,12 @@ def normalise(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def make_chunks(cfg):
+def make_chunks(cfg, only=None):
+    """All the chunks, or those of one document."""
     chunks = []
     for filename, title in cfg["rag"]["documents"].items():
+        if only not in (None, filename):
+            continue
         for article in read_articles(RAW / "docs" / filename):
             parts, size = [[]], 0
             for page, line in article["lines"]:
