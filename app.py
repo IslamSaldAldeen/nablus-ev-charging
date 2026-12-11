@@ -13,6 +13,7 @@ import folium
 import ollama
 import pandas as pd
 import streamlit as st
+import yaml
 from streamlit_folium import st_folium
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
@@ -23,14 +24,6 @@ from nablus_ev.mcp_server import best_name, describe_sites  # noqa: E402
 
 CFG = load_config()
 DEFAULTS = {name: round(CFG["weights"][name]["value"] * 100) for name in mcda.CRITERIA}
-LABELS = {name: CFG["weights"][name]["label"] for name in mcda.CRITERIA}
-
-# Shorter names for the sidebar (config.yaml keeps the full ones)
-SHORT_LABELS = {
-    "road_access": "القرب من الطرق", "attractors": "نقاط الاهتمام", "landuse": "استعمال الأرض",
-    "population": "الكثافة السكانية", "coverage_gap": "البعد عن الشواحن", "grid_power": "القرب من محطة الكهرباء",
-}
-
 SCORE_COLORS = ["#DBEAFE", "#93C5FD", "#3B82F6", "#1D4ED8", "#1E3A8A"]  # light to dark
 SITE_COLOR, CHARGER_COLOR, EXCLUDED_COLOR, INK = "#E8590C", "#2F9E44", "#9c9c9c", "#0F172A"
 
@@ -42,27 +35,16 @@ BLANK_TILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAAB
 
 # Three colour groups at most, so that they stay easy to tell apart.
 LANDUSE_GROUPS = {
-    "تجاري ومواقف سيارات": (["commercial", "parking"], "#E8590C"),
-    "مباني عامة وصناعي": (["public", "industrial"], "#FFD166"),
-    "مستثنى (مقابر، آثار، وديان، زراعي...)": (["excluded"], "#2F9E44"),
+    "commercial": (["commercial", "parking"], "#E8590C"),
+    "public": (["public", "industrial"], "#FFD166"),
+    "excluded": (["excluded"], "#2F9E44"),
 }
-EXAMPLES = [
-    "شو أفضل 3 مواقع لشواحن جديدة؟",
-    "قيّم موقع جامعة النجاح لشاحن",
-    "قديش مدة ترخيص محطة الشحن؟",
-    "لو خلينا وزن السكان 50 شو بتصير أفضل المواقع؟",
-]
-PAGES = {
-    "map": ":material/map: الخريطة",
-    "chat": ":material/chat_bubble: المساعد",
-    "tables": ":material/table_chart: الجداول",
-    "sources": ":material/book_2: المصادر",
-}
-RATINGS = [(0.82, "ممتاز", "#2F9E44"), (0.70, "جيد جدًا", "#1D6FD8"), (0.50, "جيد", "#E8590C"), (0, "ضعيف", "#5B6576")]
+PAGES = {"map": "map", "chat": "chat_bubble", "tables": "table_chart", "sources": "book_2"}  # page -> icon
+RATINGS = [(0.82, "excellent", "#2F9E44"), (0.70, "very_good", "#1D6FD8"), (0.50, "good", "#E8590C"), (0, "weak", "#5B6576")]
 
 # Look of the background switch, which lives inside the map's own frame
 MAP_STYLE = """<style>
-  .leaflet-control-layers { direction: rtl; border: 0 !important; border-radius: 12px; padding: 4px !important;
+  .leaflet-control-layers { direction: %s; border: 0 !important; border-radius: 12px; padding: 4px !important;
     font: 600 13px "Segoe UI", sans-serif; box-shadow: 0 1px 6px rgba(15, 23, 42, .25); }
   .leaflet-control-layers-list, .leaflet-control-layers-base, .leaflet-control-layers-overlays { display: flex !important; margin: 0; white-space: nowrap; }
   .leaflet-control-layers-separator { display: none !important; }
@@ -72,9 +54,24 @@ MAP_STYLE = """<style>
   .leaflet-control-layers-selector { position: absolute; opacity: 0; }
 </style>"""
 
-st.set_page_config("شواحن السيارات الكهربائية في نابلس", "⚡", layout="wide", initial_sidebar_state="expanded")
+
+# ---------- language ----------
+
+LANGUAGES = {"ar": "rtl", "en": "ltr"}  # language -> reading direction
+TRANSLATIONS = yaml.safe_load((Path(__file__).resolve().parent / "assets" / "translations.yaml").read_text("utf-8"))
+lang = st.session_state.setdefault("lang", "ar")
+direction = LANGUAGES[lang]
+start, end = ("right", "left") if direction == "rtl" else ("left", "right")
+
+
+def t(key, **values):
+    """A text of the interface in the chosen language."""
+    return TRANSLATIONS[key][lang].format(**values)
+
+
+st.set_page_config(t("tab_title"), "⚡", layout="wide", initial_sidebar_state="expanded")
 st.html(Path(__file__).resolve().parent / "assets" / "style.css")
-st.html("<style>.stApp { direction: rtl; --end: to left; }</style>")
+st.html(f"<style>.stApp {{ direction: {direction}; --end: to {end}; }}</style>")
 
 
 # ---------- data ----------
@@ -108,6 +105,22 @@ def attractors():
     keep = pois["shop"].isin(m["attractor_shops"]) | pois["amenity"].isin(m["attractor_amenities"])
     points = pois[keep].to_crs(CRS_GEO)
     return [(g.y, g.x, best_name(row)) for g, (_, row) in zip(points.geometry, points.iterrows())]
+
+
+@st.cache_data
+def town_names():
+    towns = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    names = dict(zip(towns["name_ar"], towns["name_en"]))
+    # combined names used by GeoMOLG for a few polygons
+    return names | {"صرة وبيت وزن": "Sarra and Beit Wazan", "اجنسنيا و زواتا": "Ijnisinya and Zawata"}
+
+
+def localise(df, categories):
+    """Town and land-use names in the chosen language."""
+    if lang == "ar":
+        return df
+    return df.assign(community=df["community"].replace(town_names()),
+                     landuse=[t(f"category_{c}") for c in categories])
 
 
 @st.cache_data
@@ -167,16 +180,16 @@ def build_map(grid, rows, shown, opacity):
     fmap = folium.Map(city_centre(), zoom_start=14, max_zoom=19, tiles=None, prefer_canvas=True)
     js, css = local_leaflet()
     fmap.default_js, fmap.default_css = [("leaflet", js)], [("leaflet_css", css)]
-    fmap.get_root().header.add_child(folium.Element(MAP_STYLE))
+    fmap.get_root().header.add_child(folium.Element(MAP_STYLE % direction))
 
     # The backgrounds are the only thing that needs the internet. Everything else on the map must
     # stay local (no folium.Icon, no colormap.add_to: they download files), or it fails offline.
     # Beyond max_native_zoom Esri has no picture of Nablus, so the last one is enlarged.
     # Street names are hidden after zoom 16, where they would only be a blur.
     for path, name, native_zoom, options in [
-        ("Canvas/World_Light_Gray_Base", "خريطة", 16, {"show": False, "max_zoom": 19}),
-        ("World_Imagery", "قمر صناعي", 18, {"max_zoom": 19}),
-        ("Reference/World_Transportation", "أسماء الشوارع", 15, {"overlay": True, "max_zoom": 16}),
+        ("Canvas/World_Light_Gray_Base", t("base_map"), 16, {"show": False, "max_zoom": 19}),
+        ("World_Imagery", t("base_satellite"), 18, {"max_zoom": 19}),
+        ("Reference/World_Transportation", t("base_names"), 15, {"overlay": True, "max_zoom": 16}),
     ]:
         folium.TileLayer(
             f"https://server.arcgisonline.com/ArcGIS/rest/services/{path}/MapServer/tile/{{z}}/{{y}}/{{x}}",
@@ -187,7 +200,7 @@ def build_map(grid, rows, shown, opacity):
 
     group = folium.FeatureGroup(control=False)
     if "score" in shown:
-        cells = grid[["score", "excluded", "landuse", "community", "geometry"]].to_crs(CRS_GEO)
+        cells = localise(grid, grid["category"])[["score", "excluded", "landuse", "community", "geometry"]].to_crs(CRS_GEO)
         cells["percent"] = cells["score"].mul(100).round().astype(int)
         colors = branca.colormap.LinearColormap(SCORE_COLORS, vmin=0, vmax=100)
         folium.GeoJson(
@@ -198,8 +211,8 @@ def build_map(grid, rows, shown, opacity):
                 else colors(f["properties"]["percent"]),
             },
             tooltip=folium.GeoJsonTooltip(
-                ["percent", "landuse", "community"], ["العلامة %", "نوع الأرض", "البلدة"],
-                style="direction:rtl",
+                ["percent", "landuse", "community"], [t("tip_score"), t("col_landuse"), t("col_town")],
+                style=f"direction:{direction}",
             ),
         ).add_to(group)
 
@@ -207,7 +220,7 @@ def build_map(grid, rows, shown, opacity):
         for name, shape in landuse_groups().items():
             color = LANDUSE_GROUPS[name][1]
             folium.GeoJson(
-                shape, tooltip=name,
+                shape, tooltip=t(f"group_{name}"),
                 style_function=lambda _, c=color: {"color": c, "weight": 1, "fillColor": c, "fillOpacity": 0.5},
             ).add_to(group)
 
@@ -222,13 +235,13 @@ def build_map(grid, rows, shown, opacity):
     if "chargers" in shown:
         for c in load("chargers").itertuples():
             folium.Marker([c.lat, c.lon], icon=number_icon(BOLT, CHARGER_COLOR, "#fff"),
-                          tooltip=f"شاحن موجود: {c.name_ar}").add_to(group)
+                          tooltip=t("tip_charger", name=t(f"charger_{c.charger_id}"))).add_to(group)
 
     if "sites" in shown:
         for row in rows.itertuples():
             folium.Marker(
                 [row.lat, row.lon], icon=number_icon(row.rank, SITE_COLOR, "#fff"),
-                tooltip=f"موقع مقترح {row.rank}: {row.score_percent}% – {row.street or row.community} – {row.landuse}",
+                tooltip=t("tip_site", rank=row.rank, score=row.score_percent, place=row.place, landuse=row.landuse),
             ).add_to(group)
 
     for lat, lon, name in st.session_state.get("chat_points", []):
@@ -246,7 +259,7 @@ def reset_weights():
 try:
     load("mcda_grid")
 except Exception:  # no gpkg yet, or mcda.py has not been run
-    st.error(f"البيانات مش جاهزة ({GPKG.name}). شغّل prep.py وبعده mcda.py.")
+    st.error(t("not_ready", file=GPKG.name))
     st.stop()
 
 def icon(name, background="", color=""):
@@ -255,58 +268,56 @@ def icon(name, background="", color=""):
 
 
 with st.sidebar:
-    st.html(f'<div class="brand">{icon("bolt")}<div><b>شواحن نابلس</b>'
-            '<small>تحليل ملاءمة المواقع · GIS + AI</small></div></div>')
+    st.html(f'<div class="brand">{icon("bolt")}<div><b>{t("brand")}</b>'
+            f'<small>{t("brand_sub")}</small></div></div>')
 
     try:
         models = chat_models()
     except Exception:
         models = []
-    status = '<span class="dot">متصل محليًا</span>' if models else ""
-    st.html(f'<div class="side-title">النموذج اللغوي{status}</div>')
+    status = f'<span class="dot">{t("model_connected")}</span>' if models else ""
+    st.html(f'<div class="side-title">{t("model")}{status}</div>')
     if models:
-        model = st.selectbox("النموذج اللغوي", models, label_visibility="collapsed")
+        model = st.selectbox(t("model"), models, key="model", label_visibility="collapsed")
     else:
         model = None
-        st.warning("Ollama مش شغّال أو ما فيه موديلات. الخريطة والجداول شغّالة، بس المحادثة لا.")
+        st.warning(t("no_model"))
 
-    st.html('<div class="side-title">طبقات الخريطة</div>')
+    st.html(f'<div class="side-title">{t("layers")}</div>')
     shown = {
-        key for key, label, on in [
-            ("score", "درجة الملاءمة", True),
-            ("sites", "المواقع المقترحة", True),
-            ("chargers", "الشواحن القائمة", True),
-            ("roads", "الطرق الرئيسية", True),
-            ("landuse", "استعمالات الأراضي", False),
-            ("attractors", "نقاط الاهتمام", False),
-        ] if st.toggle(label, on, key=f"layer_{key}")
+        key for key, on in [("score", True), ("sites", True), ("chargers", True),
+                            ("roads", True), ("landuse", False), ("attractors", False)]
+        if st.toggle(t(f"layer_{key}"), on, key=f"layer_{key}")
     }
     st.session_state.setdefault("transparency", 45)
-    st.html(f'<div class="weight">شفافية الملاءمة<b>{st.session_state["transparency"]}%</b></div>')
-    transparency = st.slider("شفافية طبقة الملاءمة %", 0, 100, step=5, key="transparency",
+    st.html(f'<div class="weight">{t("transparency")}<b>{st.session_state["transparency"]}%</b></div>')
+    transparency = st.slider(t("transparency"), 0, 100, step=5, key="transparency",
                              disabled="score" not in shown, label_visibility="collapsed")
 
     for name in mcda.CRITERIA:
         st.session_state.setdefault(f"w_{name}", DEFAULTS[name])
     total = sum(st.session_state[f"w_{name}"] for name in mcda.CRITERIA)
-    st.html(f'<div class="side-title">أوزان المعايير'
-            f'<span class="{"ok" if total == 100 else "warn"}">المجموع {total}%</span></div>')
+    st.html(f'<div class="side-title">{t("weights")}'
+            f'<span class="{"ok" if total == 100 else "warn"}">{t("weights_total", total=total)}</span></div>')
     for name in mcda.CRITERIA:
-        st.html(f'<div class="weight" title="{escape(CFG["weights"][name]["why"])}">{SHORT_LABELS[name]}'
+        st.html(f'<div class="weight" title="{escape(t(f"why_{name}"))}">{t(f"criterion_{name}")}'
                 f'<b>{st.session_state[f"w_{name}"]}%</b></div>')
-        st.slider(LABELS[name], 0, 100, step=5, key=f"w_{name}", label_visibility="collapsed")
-    st.button("إعادة الأوزان الافتراضية", on_click=reset_weights, width="stretch")
+        st.slider(t(f"criterion_{name}"), 0, 100, step=5, key=f"w_{name}", label_visibility="collapsed")
+    st.button(t("weights_reset"), key="reset", on_click=reset_weights, width="stretch")
 
-    st.html('<div class="side-title">عدد المواقع المقترحة</div>')
-    n_sites = st.number_input("عدد المواقع المقترحة", 1, 20, CFG["mcda"]["top_n"], label_visibility="collapsed")
-    st.button("تحديث التحليل", type="primary", width="stretch")
-    debug = st.toggle("عرض تفاصيل الأدوات (debug)", key="debug")
+    st.html(f'<div class="side-title">{t("n_sites")}</div>')
+    st.session_state.setdefault("n_sites", CFG["mcda"]["top_n"])
+    n_sites = st.number_input(t("n_sites"), 1, 20, key="n_sites", label_visibility="collapsed")
+    st.button(t("update"), key="update", type="primary", width="stretch")
+    debug = st.toggle(t("debug"), key="debug")
 
 weights = {name: st.session_state[f"w_{name}"] for name in mcda.CRITERIA}
 if not sum(weights.values()):
-    st.error("لازم يكون وزن واحد على الأقل أكبر من صفر.")
+    st.error(t("weights_zero"))
     st.stop()
 grid, sites, rows = analyse(tuple(weights.items()), n_sites)
+rows = localise(rows, sites["category"])
+rows["place"] = rows["street"].fillna(rows["community"])
 
 # ---------- page ----------
 
@@ -320,61 +331,63 @@ def show_site(lat, lon):
 
 
 def rating(score):
-    return next(label for limit, label, _ in RATINGS if score >= limit)
+    return t("rating_" + next(name for limit, name, _ in RATINGS if score >= limit))
 
 
 st.session_state.setdefault("page", "map")
-title, nav = st.columns([3, 2], vertical_alignment="center")
-title.html('<div class="page-title">أنسب مواقع شواحن السيارات الكهربائية في نابلس</div>'
-           '<div class="page-sub">مخطط نابلس الهيكلي + 14 تجمعًا مجاورًا · 62.8 كم² · تحليل متعدد المعايير (MCDA)</div>')
-with nav.container(horizontal=True, horizontal_alignment="right"):
-    page = st.segmented_control("التنقل", list(PAGES), required=True, format_func=PAGES.get, key="page",
-                                label_visibility="collapsed")
+title, nav = st.columns(2, vertical_alignment="center")
+title.html(f'<div class="page-title">{t("title")}</div><div class="page-sub">{t("subtitle")}</div>')
+with nav.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+    st.segmented_control(t("language"), list(LANGUAGES), required=True, format_func=str.upper, key="lang",
+                         label_visibility="collapsed")
+    page = st.segmented_control(t("navigation"), list(PAGES), required=True, key="page", label_visibility="collapsed",
+                                format_func=lambda name: f":material/{PAGES[name]}: {t(f'page_{name}')}")
 
 people = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
 st.html('<div class="kpis">' + "".join(
     f'<div class="kpi">{icon(symbol, background, color)}<div><small>{label}</small><b>{value}</b></div></div>'
     for symbol, background, color, label, value in [
-        ("bolt", "#E6F6EA", "#2F9E44", "شواحن قائمة", len(load("chargers"))),
-        ("location_on", "#FFEFE3", "#E8590C", "مواقع مقترحة", len(rows)),
-        ("group", "#E4EFFD", "#1D6FD8", "سكان منطقة الدراسة (2017)", f"{people['population_2017'].sum():,}"),
-        ("bar_chart", "#EEE9FD", "#6941C6", "أعلى درجة ملاءمة", f"{rows['score_percent'].max()}%"),
+        ("bolt", "#E6F6EA", "#2F9E44", t("kpi_chargers"), len(load("chargers"))),
+        ("location_on", "#FFEFE3", "#E8590C", t("kpi_sites"), len(rows)),
+        ("group", "#E4EFFD", "#1D6FD8", t("kpi_people"), f"{people['population_2017'].sum():,}"),
+        ("bar_chart", "#EEE9FD", "#6941C6", t("kpi_best"), f"{rows['score_percent'].max()}%"),
     ]) + "</div>")
 
 
 def map_legend():
     scale, marks = "", []
     if "score" in shown:
-        scale = '<div class="bar"></div><div class="ends"><span>ملاءمة منخفضة</span><span>عالية</span></div>'
-        marks.append((EXCLUDED_COLOR, "أرض مستثناة"))
+        scale = f'<div class="bar"></div><div class="ends"><span>{t("legend_low")}</span><span>{t("legend_high")}</span></div>'
+        marks.append((EXCLUDED_COLOR, t("legend_excluded")))
     if "sites" in shown:
-        marks.append((SITE_COLOR, "موقع مقترح (مرقّم حسب الترتيب)"))
+        marks.append((SITE_COLOR, t("legend_site")))
     if "chargers" in shown:
-        marks.append((CHARGER_COLOR, "شاحن قائم"))
+        marks.append((CHARGER_COLOR, t("legend_charger")))
     if "landuse" in shown:
-        marks += [(color, f"أرض: {name}") for name, (_, color) in LANDUSE_GROUPS.items()]
+        marks += [(color, t(f"group_{name}")) for name, (_, color) in LANDUSE_GROUPS.items()]
     if st.session_state.get("chat_points"):
-        marks.append((INK, "★ نتيجة آخر سؤال بالمحادثة"))
+        marks.append((INK, t("legend_chat")))
     marks = "".join(f'<div class="row"><i style="background:{color}"></i>{text}</div>' for color, text in marks)
-    st.html(f'<div class="legend"><b>مفتاح الخريطة</b>{scale}{marks}</div>')
+    st.html(f'<div class="legend"><b>{t("legend")}</b>{scale}{marks}</div>')
 
 
 if page == "map":
     if weights != DEFAULTS:
         total = sum(weights.values())
-        st.info("هاي النتيجة بأوزان معدّلة: " + "، ".join(f"{LABELS[k]} {v / total:.0%}" for k, v in weights.items()))
+        changed = ", ".join(f"{t(f'criterion_{k}')} {v / total:.0%}" for k, v in weights.items())
+        st.info(t("weights_changed", weights=changed))
     map_column, list_column = st.columns([3, 1])
     focus = st.session_state.get("focus")
     with list_column, st.container(key="site_list", height=602):
-        st.subheader("أفضل المواقع", anchor=False)
-        st.html('<div class="hint">اضغط على موقع لتكبير الخريطة عليه. الدرجات بتتغيّر مع الأوزان.</div>')
+        st.subheader(t("best_sites"), anchor=False)
+        st.html(f'<div class="hint">{t("best_sites_hint")}</div>')
         for row, score in zip(rows.itertuples(), sites["score"]):
             with st.container(key=f"pick_{row.rank}"):
                 st.html(f'<div class="site{" on" if focus == (row.lat, row.lon) else ""}"><div class="top">'
-                        f'<span class="num">{row.rank}</span>{escape(row.street if isinstance(row.street, str) else row.community)}'
+                        f'<span class="num">{row.rank}</span>{escape(row.place)}'
                         f'<span class="val">{score:.2f}</span></div>'
                         f'<div class="track"><div style="width:{score:.0%}"></div></div></div>')
-                st.button(f"كبّر الخريطة على الموقع {row.rank}", key=f"zoom_{row.rank}",
+                st.button(t("zoom_to", rank=row.rank), key=f"zoom_{row.rank}",
                           on_click=show_site, args=(row.lat, row.lon))
     with map_column, st.container(key="map_card"):
         fmap, group = build_map(grid, rows, shown, 1 - transparency / 100)
@@ -401,9 +414,9 @@ def chips(message):
     labels = [(s["citation"], s["text"]) for s in message.get("sources", [])]
     used = {tool["name"] for tool in message.get("tools", [])}
     if "run_mcda" in used:
-        labels.append(("تحليل الملاءمة · أوزان معدّلة", ""))
+        labels.append((t("chip_changed"), ""))
     elif used & {"top_sites", "score_location"}:
-        labels.append(("تحليل الملاءمة · الأوزان الأصلية", ""))
+        labels.append((t("chip_analysis"), ""))
     if labels:
         st.html('<div class="chips">' + "".join(
             f'<span class="chip" title="{escape(text)}">{icon("book_2")}{escape(label)}</span>'
@@ -417,7 +430,7 @@ def show_message(message, number):
         st.markdown(message["content"])
         chips(message)
         points = points_in(message.get("tools", []))
-        if points and st.button("اعرض على الخريطة", icon=":material/map:", type="primary", key=f"show_{number}",
+        if points and st.button(t("show_on_map"), icon=":material/map:", type="primary", key=f"show_{number}",
                                 on_click=go_to, args=("map",)):
             st.session_state["chat_points"] = points
             st.rerun(scope="app")
@@ -432,24 +445,25 @@ def chat():
     box = st.container()
     question = None
     with st.container(key="examples", horizontal=True):
-        for example in EXAMPLES:
-            if st.button(example, disabled=model is None):
+        for number in (1, 2, 3):
+            example = t(f"example_{number}")
+            if st.button(example, key=f"example_{number}", disabled=model is None):
                 question = example
     with st.container():  # inside a container the box stays in the card, not at the bottom of the window
-        question = st.chat_input("اسأل عن المواقع أو أنظمة الترخيص...", disabled=model is None) or question
-    st.html('<div class="hint">المساعد بيستخدم الأوزان الأصلية، إلا إذا طلبت منه يغيّرها. الجواب بياخد 10 لـ 35 ثانية.</div>')
+        question = st.chat_input(t("ask_here"), disabled=model is None) or question
+    st.html(f'<div class="hint">{t("chat_hint")}</div>')
     with box:
         for number, message in enumerate(messages):
             show_message(message, number)
         if question:
             show_message({"role": "user", "content": question}, len(messages))
             with (st.container(key="msg_bot_new"), st.chat_message("assistant", avatar=":material/bolt:"),
-                  st.spinner("بفكّر...")):
+                  st.spinner(t("thinking"))):
                 try:
                     answer = ask(question, model, messages)
                     reply = {"role": "assistant", "content": answer.text, "tools": answer.tools, "sources": answer.sources}
                 except Exception as err:  # keep the page alive if Ollama stops
-                    reply = {"role": "assistant", "content": f"صار خطأ، تأكد إن Ollama شغّال وجرّب مرة ثانية.\n\n`{err}`"}
+                    reply = {"role": "assistant", "content": f"{t('chat_error')}\n\n`{err}`"}
             messages += [{"role": "user", "content": question}, reply]
             st.rerun(scope="fragment")
 
@@ -460,93 +474,105 @@ if page == "chat":
 
 
 def show_table(df, **config):
-    """A table that reads from right to left."""
-    columns = {c: st.column_config.Column(alignment="right") for c in df.columns} | config
-    st.dataframe(df, hide_index=True, column_order=list(df.columns)[::-1], column_config=columns)
+    """A table that reads in the direction of the language. config is given by column name."""
+    columns = {c: st.column_config.Column(alignment=start) for c in df.columns} | config
+    order = list(df.columns) if direction == "ltr" else list(df.columns)[::-1]
+    st.dataframe(df, hide_index=True, column_order=order, column_config=columns)
+
+
+def case_name(case):
+    """A row of sensitivity.csv, e.g. "road_access +25%" or "without road_access"."""
+    if case == "equal weights":
+        return t("case_equal")
+    for name in mcda.CRITERIA:
+        if case == f"without {name}":
+            return t("case_without", criterion=t(f"criterion_{name}"))
+        case = case.replace(f"{name} ", t(f"criterion_{name}") + " ")
+    return case
 
 
 if page == "tables":
     with st.container(key="card_sites"):
         left, right = st.columns([5, 1], vertical_alignment="center")
-        left.subheader("المواقع المقترحة حسب الترتيب", anchor=False)
-        table = rows.fillna({"street": "–"}).rename(columns={
-            "rank": "الترتيب", "score_percent": "العلامة %", "street": "أقرب شارع", "community": "البلدة",
-            "landuse": "نوع الأرض", "meters_to_nearest_charger": "متر لأقرب شاحن",
+        left.subheader(t("table_sites"), anchor=False)
+        table = rows.drop(columns="place").fillna({"street": "–"}).rename(columns={
+            "rank": t("col_rank"), "score_percent": t("col_score"), "street": t("col_street"),
+            "community": t("col_town"), "landuse": t("col_landuse"), "meters_to_nearest_charger": t("col_distance"),
         })
-        right.download_button("تنزيل CSV", table.to_csv(index=False).encode("utf-8-sig"), "top_sites.csv", "text/csv",
+        right.download_button(t("download_csv"), table.to_csv(index=False).encode("utf-8-sig"), "top_sites.csv", "text/csv",
                               icon=":material/download:", width="stretch")
-        view = table[["الترتيب", "أقرب شارع", "البلدة"]].copy()
-        view["درجة الملاءمة"] = sites["score"].to_numpy()
-        view["التقييم"] = [[rating(score)] for score in sites["score"]]
-        view[["نوع الأرض", "متر لأقرب شاحن"]] = table[["نوع الأرض", "متر لأقرب شاحن"]]
+        view = table[[t("col_rank"), t("col_street"), t("col_town")]].copy()
+        view[t("col_suitability")] = sites["score"].to_numpy()
+        view[t("col_rating")] = [[rating(score)] for score in sites["score"]]
+        view[[t("col_landuse"), t("col_distance")]] = table[[t("col_landuse"), t("col_distance")]]
         show_table(view, **{
-            "درجة الملاءمة": st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1),
-            "التقييم": st.column_config.MultiselectColumn(
-                options=[label for _, label, _ in RATINGS], color=[color for *_, color in RATINGS]),
+            t("col_street"): st.column_config.Column(alignment="right"),  # Arabic in both languages
+            t("col_suitability"): st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1),
+            t("col_rating"): st.column_config.MultiselectColumn(
+                options=[t(f"rating_{name}") for _, name, _ in RATINGS], color=[color for *_, color in RATINGS]),
         })
 
     with st.container(key="card_chargers"):
-        st.subheader("الشواحن القائمة", anchor=False)
-        chargers = pd.DataFrame(load("chargers")[["charger_id", "name_ar", "lat", "lon"]])
-        show_table(chargers.rename(columns={
-            "charger_id": "#", "name_ar": "الموقع", "lat": "خط العرض", "lon": "خط الطول"}))
+        st.subheader(t("table_chargers"), anchor=False)
+        chargers = load("chargers")
+        show_table(pd.DataFrame({
+            "#": chargers["charger_id"], t("col_site"): [t(f"charger_{i}") for i in chargers["charger_id"]],
+            t("col_lat"): chargers["lat"], t("col_lon"): chargers["lon"],
+        }))
 
     with st.container(key="card_detail"):
-        st.subheader("علامة كل معيار (%)", anchor=False)
+        st.subheader(t("table_detail"), anchor=False)
         detail = (sites[[f"c_{name}" for name in mcda.CRITERIA]] * 100).round().astype(int)
-        detail.columns = [SHORT_LABELS[name] for name in mcda.CRITERIA]
-        detail.insert(0, "الترتيب", sites["rank"])
+        detail.columns = [t(f"criterion_{name}") for name in mcda.CRITERIA]
+        detail.insert(0, t("col_rank"), sites["rank"])
         show_table(detail)
 
     left, right = st.columns(2)
     with left, st.container(key="card_people"):
-        st.subheader("عدد السكان (تعداد 2017)", anchor=False)
-        show_table(people[["name_ar", "population_2017"]].rename(
-            columns={"name_ar": "التجمع", "population_2017": "السكان"}))
+        st.subheader(t("table_people"), anchor=False)
+        show_table(pd.DataFrame({t("col_community"): people[f"name_{lang}"], t("col_people"): people["population_2017"]}))
     checks = PROCESSED / "sensitivity.csv"
     if checks.exists():
         with right, st.container(key="card_stability"):
-            st.subheader("ثبات النتيجة", anchor=False)
-            st.html('<div class="hint">كم موقع من العشرة بيضل لما نغيّر الأوزان الأصلية؟</div>')
-            show_table(pd.read_csv(checks).rename(columns={
-                "case": "التغيير", "sites_kept": "المواقع اللي ضلت", "of": "من"}))
+            st.subheader(t("table_stability"), anchor=False)
+            st.html(f'<div class="hint">{t("stability_hint")}</div>')
+            checks = pd.read_csv(checks)
+            show_table(pd.DataFrame({t("col_change"): checks["case"].map(case_name),
+                                     t("col_kept"): checks["sites_kept"], t("col_of"): checks["of"]}))
 
 if page == "sources":
-    documents = CFG["rag"]["documents"]
-    cards = [  # type, its colours, year, title, what it is used for
-        ("مخططات", "#E4EFFD", "#1D4ED8", "2013 + مخططات التجمعات", "GeoMOLG – وزارة الحكم المحلي",
-         'المخططات الهيكلية واستعمالات الأراضي، حدود البلدات، ومحطة الكهرباء. الترخيص غير منشور، استخدام جامعي غير تجاري. '
+    documents = {filename: t("doc_" + Path(filename).stem) for filename in CFG["rag"]["documents"]}
+    cards = [  # kind, its colours, year, title, what it is used for, link
+        ("plans", "#E4EFFD", "#1D4ED8", t("source_plans_year"), t("source_plans"), t("source_plans_use"),
          '<a href="https://geomolg.ps">geomolg.ps</a>'),
-        ("سكان", "#E6F6EA", "#2F7D3B", "2017", "الجهاز المركزي للإحصاء الفلسطيني – تعداد 2017",
-         'عدد السكان لكل تجمع (جدول 25)، لحساب معيار الكثافة السكانية. '
-         '<a href="https://www.pcbs.gov.ps/Downloads/book2364.pdf">الكتاب</a>'),
-        ("OSM", "#FFEFE3", "#B8460A", "HOT Export", "OpenStreetMap (عبر HDX)",
-         'الطرق ونقاط الاهتمام (محلات، جامعات، مستشفيات، كازيات). '
-         '<a href="https://www.openstreetmap.org/copyright">ترخيص ODbL</a>'),
-        ("ميداني", "#EEF2F7", "#334155", "2026", "الشواحن القائمة (تحقق يدوي من Google Maps)",
-         "4 شواحن، لحساب معيار البعد عن الشواحن."),
+        ("people", "#E6F6EA", "#2F7D3B", "2017", t("source_people"), t("source_people_use"),
+         f'<a href="https://www.pcbs.gov.ps/Downloads/book2364.pdf">{t("source_people_link")}</a>'),
+        ("osm", "#FFEFE3", "#B8460A", "HOT Export", t("source_osm"), t("source_osm_use"),
+         f'<a href="https://www.openstreetmap.org/copyright">{t("source_osm_link")}</a>'),
+        ("field", "#EEF2F7", "#334155", "2026", t("source_field"), t("source_field_use"), ""),
     ] + [
-        ("قانوني", "#EEE9FD", "#6941C6", title.split()[-1], title, "من الوثائق اللي بيجاوب منها المساعد عن الأنظمة.")
+        ("law", "#EEE9FD", "#6941C6", title.split()[-1], title, t("source_law_use"), "")
         for title in documents.values()
     ]
     st.html('<div class="sources">' + "".join(
-        f'<div class="source"><div class="head"><span class="badge" style="background:{back};color:{color}">{kind}</span>'
-        f'{year}</div><b>{title}</b><p>{use}</p></div>'
-        for kind, back, color, year, title, use in cards) + "</div>")
+        f'<div class="source"><div class="head"><span class="badge" style="background:{back};color:{color}">'
+        f'{t(f"kind_{kind}")}</span>{year}</div><b>{title}</b><p>{use} {link}</p></div>'
+        for kind, back, color, year, title, use, link in cards) + "</div>")
 
     with st.container(key="card_documents"):
-        st.subheader("الأنظمة والقوانين", anchor=False)
+        st.subheader(t("documents"), anchor=False)
         for filename, title in documents.items():
             path = RAW / "docs" / filename
             st.download_button(title, path.read_bytes(), filename, "application/pdf", key=filename,
                                icon=":material/picture_as_pdf:")
 
     with st.container(key="card_weights"):
-        st.subheader("تبرير الأوزان", anchor=False)
+        st.subheader(t("weights_reasons"), anchor=False)
         for name in mcda.CRITERIA:
             w = CFG["weights"][name]
-            studies = "، ".join(f"{s} = {v:.0%}" for s, v in w["literature"].items())
-            st.markdown(f"**{w['label']} ({w['value']:.0%}):** {w['why']}  \nمن الدراسات: {studies}")
-        st.markdown("**الدراسات:**")
+            studies = ", ".join(f"{s} = {v:.0%}" for s, v in w["literature"].items())
+            st.markdown(f"**{t(f'criterion_{name}')} ({w['value']:.0%}):** {t(f'why_{name}')}  \n"
+                        + t("from_studies", studies=studies))
+        st.markdown(f"**{t('studies')}**")
         for key, text in CFG["sources"].items():
             st.markdown(f"- `{key}`: {text}")

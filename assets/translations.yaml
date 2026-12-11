@@ -1,0 +1,193 @@
+# Every text of the interface, in Arabic and English. {name} is filled in by app.py.
+# The data itself is not translated: street names and quotes from the regulations stay in Arabic.
+
+# ---------- header and navigation ----------
+tab_title: {ar: "شواحن السيارات الكهربائية في نابلس", en: "EV chargers in Nablus"}
+title: {ar: "أنسب مواقع شواحن السيارات الكهربائية في نابلس", en: "Best Sites for EV Chargers in Nablus"}
+subtitle:
+  ar: "مخطط نابلس الهيكلي + 14 تجمعًا مجاورًا · 62.8 كم² · تحليل متعدد المعايير (MCDA)"
+  en: "Nablus master plan + 14 nearby communities · 62.8 km² · multi-criteria analysis (MCDA)"
+language: {ar: "اللغة", en: "Language"}
+navigation: {ar: "التنقل", en: "Navigation"}
+page_map: {ar: "الخريطة", en: "Map"}
+page_chat: {ar: "المساعد", en: "Assistant"}
+page_tables: {ar: "الجداول", en: "Tables"}
+page_sources: {ar: "المصادر", en: "Sources"}
+not_ready:
+  ar: "البيانات مش جاهزة ({file}). شغّل prep.py وبعده mcda.py."
+  en: "The data is not ready ({file}). Run prep.py and then mcda.py."
+
+# ---------- sidebar ----------
+brand: {ar: "شواحن نابلس", en: "Nablus Chargers"}
+brand_sub: {ar: "تحليل ملاءمة المواقع · GIS + AI", en: "Site suitability · GIS + AI"}
+model: {ar: "النموذج اللغوي", en: "Language model"}
+model_connected: {ar: "متصل محليًا", en: "Running locally"}
+no_model:
+  ar: "Ollama مش شغّال أو ما فيه موديلات. الخريطة والجداول شغّالة، بس المساعد لا."
+  en: "Ollama is not running or has no models. The map and tables work, but the assistant does not."
+layers: {ar: "طبقات الخريطة", en: "Map layers"}
+layer_score: {ar: "درجة الملاءمة", en: "Suitability score"}
+layer_sites: {ar: "المواقع المقترحة", en: "Suggested sites"}
+layer_chargers: {ar: "الشواحن القائمة", en: "Existing chargers"}
+layer_roads: {ar: "الطرق الرئيسية", en: "Main roads"}
+layer_landuse: {ar: "استعمالات الأراضي", en: "Land use"}
+layer_attractors: {ar: "نقاط الاهتمام", en: "Points of interest"}
+transparency: {ar: "شفافية الملاءمة", en: "Score transparency"}
+weights: {ar: "أوزان المعايير", en: "Criteria weights"}
+weights_total: {ar: "المجموع {total}%", en: "Total {total}%"}
+weights_zero: {ar: "لازم يكون وزن واحد على الأقل أكبر من صفر.", en: "At least one weight must be above zero."}
+weights_reset: {ar: "إعادة الأوزان الافتراضية", en: "Reset default weights"}
+n_sites: {ar: "عدد المواقع المقترحة", en: "Number of suggested sites"}
+update: {ar: "تحديث التحليل", en: "Update analysis"}
+debug: {ar: "عرض تفاصيل الأدوات (debug)", en: "Show tool details (debug)"}
+
+criterion_road_access: {ar: "القرب من الطرق", en: "Road access"}
+criterion_attractors: {ar: "نقاط الاهتمام", en: "Points of interest"}
+criterion_landuse: {ar: "استعمال الأرض", en: "Land use"}
+criterion_population: {ar: "الكثافة السكانية", en: "Population density"}
+criterion_coverage_gap: {ar: "البعد عن الشواحن", en: "Distance from chargers"}
+criterion_grid_power: {ar: "القرب من محطة الكهرباء", en: "Near power substation"}
+
+# ---------- cards at the top ----------
+kpi_chargers: {ar: "شواحن قائمة", en: "Existing chargers"}
+kpi_sites: {ar: "مواقع مقترحة", en: "Suggested sites"}
+kpi_people: {ar: "سكان منطقة الدراسة (2017)", en: "Study area population (2017)"}
+kpi_best: {ar: "أعلى درجة ملاءمة", en: "Highest suitability"}
+
+# ---------- map ----------
+weights_changed: {ar: "هاي النتيجة بأوزان معدّلة: {weights}", en: "This result uses changed weights: {weights}"}
+base_map: {ar: "خريطة", en: "Map"}
+base_satellite: {ar: "قمر صناعي", en: "Satellite"}
+base_names: {ar: "أسماء الشوارع", en: "Street names"}
+legend: {ar: "مفتاح الخريطة", en: "Legend"}
+legend_low: {ar: "ملاءمة منخفضة", en: "Low suitability"}
+legend_high: {ar: "عالية", en: "High"}
+legend_excluded: {ar: "أرض مستثناة", en: "Excluded land"}
+legend_site: {ar: "موقع مقترح (مرقّم حسب الترتيب)", en: "Suggested site (by rank)"}
+legend_charger: {ar: "شاحن قائم", en: "Existing charger"}
+legend_chat: {ar: "★ نتيجة آخر سؤال للمساعد", en: "★ Assistant's last answer"}
+group_commercial: {ar: "أرض: تجاري ومواقف سيارات", en: "Land: commercial and parking"}
+group_public: {ar: "أرض: مباني عامة وصناعي", en: "Land: public and industrial"}
+group_excluded: {ar: "أرض مستثناة (مقابر، آثار، وديان، زراعي...)", en: "Excluded (cemeteries, ruins, valleys, farmland...)"}
+tip_score: {ar: "العلامة %", en: "Score %"}
+tip_site: {ar: "موقع مقترح {rank}: {score}% – {place} – {landuse}", en: "Suggested site {rank}: {score}% – {place} – {landuse}"}
+tip_charger: {ar: "شاحن موجود: {name}", en: "Existing charger: {name}"}
+best_sites: {ar: "أفضل المواقع", en: "Best sites"}
+best_sites_hint:
+  ar: "اضغط على موقع لتكبير الخريطة عليه. الدرجات بتتغيّر مع الأوزان."
+  en: "Click a site to zoom the map to it. Scores change with the weights."
+zoom_to: {ar: "كبّر الخريطة على الموقع {rank}", en: "Zoom the map to site {rank}"}
+
+# ---------- assistant ----------
+example_1: {ar: "شو أفضل 3 مواقع لشواحن جديدة؟", en: "What are the best 3 sites for new chargers?"}
+example_2: {ar: "قيّم موقع جامعة النجاح لشاحن", en: "Rate An-Najah University as a charger site"}
+example_3: {ar: "قديش مدة ترخيص محطة الشحن؟", en: "How long is a charging station licence valid?"}
+ask_here: {ar: "اسأل عن المواقع أو أنظمة الترخيص...", en: "Ask about the sites or the licensing rules..."}
+chat_hint:
+  ar: "المساعد بيستخدم الأوزان الأصلية، إلا إذا طلبت منه يغيّرها. الجواب بياخد 10 لـ 35 ثانية."
+  en: "The assistant uses the default weights unless you ask it to change them. An answer takes 10 to 35 seconds."
+thinking: {ar: "بفكّر...", en: "Thinking..."}
+chat_error: {ar: "صار خطأ، تأكد إن Ollama شغّال وجرّب مرة ثانية.", en: "Something went wrong. Check that Ollama is running and try again."}
+show_on_map: {ar: "اعرض على الخريطة", en: "Show on map"}
+chip_analysis: {ar: "تحليل الملاءمة · الأوزان الأصلية", en: "Suitability analysis · default weights"}
+chip_changed: {ar: "تحليل الملاءمة · أوزان معدّلة", en: "Suitability analysis · changed weights"}
+
+# ---------- tables ----------
+table_sites: {ar: "المواقع المقترحة حسب الترتيب", en: "Suggested sites by rank"}
+table_chargers: {ar: "الشواحن القائمة", en: "Existing chargers"}
+table_detail: {ar: "علامة كل معيار (%)", en: "Score of each criterion (%)"}
+table_people: {ar: "عدد السكان (تعداد 2017)", en: "Population (2017 census)"}
+table_stability: {ar: "ثبات النتيجة", en: "Stability of the result"}
+stability_hint: {ar: "كم موقع من العشرة بيضل لما نغيّر الأوزان الأصلية؟", en: "How many of the ten sites remain when the default weights change?"}
+download_csv: {ar: "تنزيل CSV", en: "Download CSV"}
+col_rank: {ar: "الترتيب", en: "Rank"}
+col_score: {ar: "العلامة %", en: "Score %"}
+col_suitability: {ar: "درجة الملاءمة", en: "Suitability"}
+col_rating: {ar: "التقييم", en: "Rating"}
+col_street: {ar: "أقرب شارع", en: "Nearest street"}
+col_town: {ar: "البلدة", en: "Town"}
+col_landuse: {ar: "نوع الأرض", en: "Land use"}
+col_distance: {ar: "متر لأقرب شاحن", en: "Metres to nearest charger"}
+col_site: {ar: "الموقع", en: "Location"}
+col_lat: {ar: "خط العرض", en: "Latitude"}
+col_lon: {ar: "خط الطول", en: "Longitude"}
+col_community: {ar: "التجمع", en: "Community"}
+col_people: {ar: "السكان", en: "Population"}
+col_change: {ar: "التغيير", en: "Change"}
+col_kept: {ar: "المواقع اللي ضلت", en: "Sites kept"}
+col_of: {ar: "من", en: "Out of"}
+case_equal: {ar: "أوزان متساوية", en: "Equal weights"}
+case_without: {ar: "بدون {criterion}", en: "Without {criterion}"}
+rating_excellent: {ar: "ممتاز", en: "Excellent"}
+rating_very_good: {ar: "جيد جدًا", en: "Very good"}
+rating_good: {ar: "جيد", en: "Good"}
+rating_weak: {ar: "ضعيف", en: "Weak"}
+charger_1: {ar: "بجانب كازية كنعان", en: "Beside Kanaan fuel station"}
+charger_2: {ar: "موقف شارع المطحنة (قرب شارع الملك فيصل)", en: "Al-Matahna Street car park (near King Faisal Street)"}
+charger_3: {ar: "موقف مقابل KFC - شارع رفيديا", en: "Car park opposite KFC, Rafidia Street"}
+charger_4: {ar: "شواحن معرض BYD", en: "BYD showroom chargers"}
+# The English interface shows these eight kinds instead of the 64 Arabic land-use names
+category_commercial: {ar: "تجاري", en: "Commercial"}
+category_public: {ar: "مباني عامة", en: "Public"}
+category_residential: {ar: "سكني", en: "Residential"}
+category_industrial: {ar: "صناعي", en: "Industrial"}
+category_parking: {ar: "مواقف سيارات", en: "Parking"}
+category_parks: {ar: "حدائق", en: "Parks"}
+category_road: {ar: "شارع", en: "Road"}
+category_excluded: {ar: "مستثنى", en: "Excluded"}
+
+# ---------- sources ----------
+kind_plans: {ar: "مخططات", en: "Plans"}
+kind_people: {ar: "سكان", en: "Population"}
+kind_osm: {ar: "OSM", en: "OSM"}
+kind_field: {ar: "ميداني", en: "Field"}
+kind_law: {ar: "قانوني", en: "Law"}
+source_plans: {ar: "GeoMOLG – وزارة الحكم المحلي", en: "GeoMOLG – Ministry of Local Government"}
+source_plans_year: {ar: "2013 + مخططات التجمعات", en: "2013 + community plans"}
+source_plans_use:
+  ar: "المخططات الهيكلية واستعمالات الأراضي، حدود البلدات، ومحطة الكهرباء. الترخيص غير منشور، استخدام جامعي غير تجاري."
+  en: "Master plans and land use, community boundaries, and the power substation. No licence is published; non-commercial university use."
+source_people: {ar: "الجهاز المركزي للإحصاء الفلسطيني – تعداد 2017", en: "Palestinian Central Bureau of Statistics – 2017 census"}
+source_people_use:
+  ar: "عدد السكان لكل تجمع (جدول 25)، لحساب معيار الكثافة السكانية."
+  en: "Population of each community (Table 25), for the population density criterion."
+source_people_link: {ar: "الكتاب", en: "The book"}
+source_osm: {ar: "OpenStreetMap (عبر HDX)", en: "OpenStreetMap (through HDX)"}
+source_osm_use:
+  ar: "الطرق ونقاط الاهتمام (محلات، جامعات، مستشفيات، كازيات)."
+  en: "Roads and points of interest (shops, universities, hospitals, fuel stations)."
+source_osm_link: {ar: "ترخيص ODbL", en: "ODbL licence"}
+source_field: {ar: "الشواحن القائمة (تحقق يدوي من Google Maps)", en: "Existing chargers (checked by hand on Google Maps)"}
+source_field_use: {ar: "4 شواحن، لحساب معيار البعد عن الشواحن.", en: "4 chargers, for the distance from chargers criterion."}
+source_law_use: {ar: "من الوثائق اللي بيجاوب منها المساعد عن الأنظمة.", en: "One of the documents the assistant uses to answer questions about the rules."}
+documents: {ar: "الأنظمة والقوانين", en: "Laws and regulations"}
+doc_ev_charging_stations_regulation_7_2022:
+  ar: "نظام محطات شحن المركبات الكهربائية رقم (7) لسنة 2022"
+  en: "Electric Vehicle Charging Stations Regulation No. (7) of 2022"
+doc_buildings_outside_master_plans_regulation_1_2016:
+  ar: "نظام الأبنية والتنظيم للأراضي خارج حدود المخططات الهيكلية رقم (1) لسنة 2016"
+  en: "Building and Planning Regulation for Land Outside Master Plans No. (1) of 2016"
+doc_local_authorities_law_1_1997:
+  ar: "قانون الهيئات المحلية الفلسطينية رقم (1) لسنة 1997"
+  en: "Palestinian Local Authorities Law No. (1) of 1997"
+weights_reasons: {ar: "تبرير الأوزان", en: "Why these weights"}
+from_studies: {ar: "من الدراسات: {studies}", en: "From the studies: {studies}"}
+studies: {ar: "الدراسات:", en: "Studies:"}
+why_road_access:
+  ar: "الشاحن العام لازم يكون سهل الوصول، وهذا المعيار هو الأعلى وزنًا في سيناريو سهولة الوصول في دراسة إسطنبول. وزنّا أعلى قليلًا من الدراستين لأن بيانات الشوارع عندنا من أدق البيانات المتوفرة."
+  en: "A public charger must be easy to reach, and this criterion has the highest weight in the accessibility scenario of the Istanbul study. Ours is slightly higher than in both studies because road data is among the most accurate we have."
+why_attractors:
+  ar: "الشحن يأخذ وقتًا، فالأنسب مكان يقضي فيه السائق وقته أصلًا. رقم إسطنبول هو مجموع ثلاثة معايير قريبة: مراكز التسوق 0.105 ومواقف السيارات 0.0898 ومحطات النقل 0.0459. خفّضناه قليلًا لأن تغطية OSM في نابلس ناقصة."
+  en: "Charging takes time, so the best place is one where drivers already spend time. The Istanbul figure adds three similar criteria: shopping centres 0.105, car parks 0.0898 and transport stations 0.0459. We lowered it a little because OSM is incomplete in Nablus."
+why_landuse:
+  ar: "استعمال الأرض يحدد إن كان الموقع مسموحًا ومناسبًا. رفعناه عن دراسة إسلام آباد لأن المخططات الهيكلية المصدقة من GeoMOLG هي أكمل بيانات رسمية عندنا."
+  en: "Land use decides whether a site is allowed and suitable. We raised it above the Islamabad study because the approved GeoMOLG master plans are the most complete official data we have."
+why_population:
+  ar: "السكان مؤشر على الطلب، والدراستان مختلفتان كثيرًا في وزنه فأخذنا قيمة بينهما. لم نأخذ القيمة العليا لأن بياناتنا من تعداد 2017 وعلى مستوى البلدة، لا الحي."
+  en: "Population is a sign of demand. The two studies differ a lot, so we took a value between them. We did not take the higher one because our data is from the 2017 census and per town, not per neighbourhood."
+why_coverage_gap:
+  ar: "حتى لا تتكرر الخدمة في نفس المكان. دراسة إسلام آباد أعطته وزنًا قليلًا لأن الشواحن هناك قليلة بعد، ووضع نابلس مشابه (4 شواحن)."
+  en: "To avoid repeating the service in the same place. The Islamabad study gave it a low weight because chargers there are still few, and Nablus is similar (4 chargers)."
+why_grid_power:
+  ar: "نظام رقم 7 لسنة 2022 (مادة 4) يشترط موافقة شركة التوزيع على الربط بالشبكة، فالكهرباء مهمة. لكن خفّضناه كثيرًا عن دراسة إسلام آباد لأن المتوفر موقع محطة تحويل واحدة فقط، بدون شبكة التوزيع."
+  en: "Regulation 7 of 2022 (Article 4) requires the distribution company to approve the grid connection, so power matters. We set it far below the Islamabad study because we only have the location of one substation, not the distribution network."

@@ -4,6 +4,7 @@ import re
 
 import pytest
 import streamlit_folium
+import yaml
 from streamlit.testing.v1 import AppTest
 
 from nablus_ev.config import ROOT
@@ -73,8 +74,58 @@ def test_weight_sliders(page):
 
 def test_all_layers_can_be_shown(page):
     app, _ = page
-    next(b for b in app.button if "الأوزان الافتراضية" in b.label).click().run()
+    app.button(key="reset").click().run()
     for switch in app.toggle:
         switch.set_value(True)
     app.run()
     assert not app.exception and not app.error
+
+
+# ---------- Arabic and English ----------
+
+ARABIC = re.compile("[\u0600-\u06ff]")
+
+
+def test_every_text_is_in_both_languages():
+    texts = yaml.safe_load((ROOT / "assets" / "translations.yaml").read_text("utf-8"))
+    for key, text in texts.items():
+        assert set(text) == {"ar", "en"} and all(text.values()), key
+        assert not ARABIC.search(text["en"]), key
+        assert set(re.findall(r"{\w+}", text["ar"])) == set(re.findall(r"{\w+}", text["en"])), key
+
+
+def test_all_interface_text_is_in_the_translation_file():
+    code = (ROOT / "app.py").read_text("utf-8")
+    texts = yaml.safe_load((ROOT / "assets" / "translations.yaml").read_text("utf-8"))
+    assert set(re.findall(r"\bt\(\"(\w+)\"[,)]", code)) <= set(texts)
+    # Arabic left in the code is only town names, to look them up in the data.
+    for line in code.splitlines():
+        assert not ARABIC.search(line) or "نابلس" in line or "بيت وزن" in line, line
+
+
+@pytest.mark.parametrize("name", ["map", "chat", "tables", "sources"])
+def test_english_interface(page, name):
+    app, _ = page
+    app.button(key="reset").click()
+    app.session_state["page"] = name
+    app.session_state["lang"] = "en"
+    app.run()
+    assert not app.exception and not app.error
+    assert "direction: ltr" in "".join(block.proto.body for block in app.get("html"))
+    labels = [w.label for kind in ("button", "toggle", "slider", "number_input", "selectbox") for w in app.get(kind)]
+    labels += [title.value for title in app.subheader]
+    assert len(labels) > 15
+    assert not [label for label in labels if ARABIC.search(label)]
+
+
+def test_settings_survive_a_change_of_language(page):
+    app, _ = page
+    app.session_state["lang"], app.session_state["page"] = "ar", "map"
+    app.slider(key="w_population").set_value(35)
+    app.toggle(key="layer_roads").set_value(False)
+    app.number_input(key="n_sites").set_value(7).run()
+    app.session_state["lang"] = "en"
+    app.run()
+    assert app.slider(key="w_population").value == 35
+    assert app.toggle(key="layer_roads").value is False
+    assert app.number_input(key="n_sites").value == 7

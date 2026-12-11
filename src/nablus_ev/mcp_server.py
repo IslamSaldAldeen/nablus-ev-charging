@@ -17,7 +17,7 @@ from shapely.geometry import Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev import mcda, rag  # noqa: E402
-from nablus_ev.config import CRS_GEO, CRS_METRIC, RAW, load_config  # noqa: E402
+from nablus_ev.config import COMMUNITIES, CRS_GEO, CRS_METRIC, RAW, load_config  # noqa: E402
 
 mcp = FastMCP("nablus-ev")
 
@@ -183,7 +183,8 @@ def count_features(kind: Kind, community: str | None = None) -> dict:
         community = arabic_town(community)
         landuse = landuse[landuse["community"].map(rag.normalise) == rag.normalise(community)]
         if landuse.empty:
-            raise ToolError(f"'{community}' ليست من البلدات المدروسة")
+            raise ToolError(f"'{community}' ليست من البلدات المدروسة: {'، '.join(COMMUNITIES)}. "
+                            "أو اترك community فارغًا لكل المنطقة")
     found = gpd.sjoin(places(kind), landuse[["geometry"]], predicate="intersects")
     result = {"kind": kind, "where": community or "كل منطقة الدراسة", "count": int(found.index.nunique())}
     if kind != "ev_charger":

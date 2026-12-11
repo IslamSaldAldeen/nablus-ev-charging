@@ -119,8 +119,18 @@ async def call(client, name, arguments):
         return {"error": str(err)}
 
 
+# In English the two words are easily mixed up, but in the regulation they are different things.
+ENGLISH_TERMS = [
+    (re.compile(r"\blicen[cs]", re.I), "الترخيص (لتشغيل المحطة)، وليس التصريح"),
+    (re.compile(r"\bpermits?\b", re.I), "التصريح (لتركيب المحطة)، وليس الترخيص"),
+]
+
+
 def explain(question):
     """The question, with everyday words repeated in the formal Arabic of the regulations."""
+    if language_of(question) == "en":
+        terms = [arabic for word, arabic in ENGLISH_TERMS if word.search(question)]
+        return f"{question} (المقصود: {terms[0]})" if len(terms) == 1 else question
     formal = to_formal(question)
     return question if formal == question else f"{question} (يعني: {formal})"
 
@@ -201,7 +211,8 @@ async def ask_async(question, model=None, history=()):
     messages = [
         {"role": "system", "content": f"{SYSTEM}\n5. {LANGUAGE_RULE[language]}"},
         *[{"role": m["role"], "content": m["content"]} for m in list(history)[-4:]],
-        {"role": "user", "content": question},
+        # the model takes "هلأ" (now) for the name of a town
+        {"role": "user", "content": re.sub(r"\b(هلأ|هلا|هسا)\b", "الآن", question)},
     ]
     llm = ollama.AsyncClient()
     answer = Answer(text="")

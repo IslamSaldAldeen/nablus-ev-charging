@@ -66,3 +66,16 @@ def test_english_question_gets_an_english_answer():
     answer = ask("What is the radius of the hazard zone around a charging station?")
     assert language_of(answer.text) == "en", answer.text
     assert re.search(r"\b(6|six)\b", answer.text, re.I), answer.text
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("How long is a charging station licence valid?", r"(5|five)\)? years"),
+    ("How long is a charging station permit valid?", r"(6|six)\)? months"),
+])
+def test_english_licence_and_permit_are_not_mixed_up(question, expected):
+    # After another question, as in a real chat: that is when they got mixed up.
+    history = [{"role": "user", "content": "What are the best 3 sites for new chargers?"},
+               {"role": "assistant", "content": "The best 3 sites are عسكر القديم, شارع بلاطة عسكر and شارع الحسبة."}]
+    for messages in (history, ()):
+        answer = ask(question, history=messages)
+        assert re.search(expected, answer.text, re.I), answer.text
