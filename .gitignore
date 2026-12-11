@@ -227,3 +227,7 @@ __marimo__/
 data/raw/book2364.pdf
 # Rebuilt by the scripts
 data/processed/
+
+# Local working notes
+CLAUDE.md
+docs/design-prompt.md
