@@ -170,7 +170,7 @@ async def ask_async(question, model=None, history=()):
             )).message
             if not reply.tool_calls:
                 text = (reply.content or "").strip() or "ما قدرت أجاوب، جرّب صياغة ثانية."
-                if answer.tools or history or GREETING.match(question):
+                if answer.tools or GREETING.match(question):
                     finish(answer, text, language)
                     if answer.sources and not await is_right(llm, model, options, question, answer):
                         finish(answer, not_enough(language), language)
@@ -202,7 +202,9 @@ async def ask_async(question, model=None, history=()):
 
 
 def ask(question, model=None, history=()):
-    return asyncio.run(ask_async(question, model, history))
+    # On Windows, Streamlit picks an event loop that cannot start the MCP server process.
+    loop = asyncio.ProactorEventLoop if sys.platform == "win32" else None
+    return asyncio.run(ask_async(question, model, history), loop_factory=loop)
 
 
 if __name__ == "__main__":

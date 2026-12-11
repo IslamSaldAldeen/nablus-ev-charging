@@ -1,0 +1,9 @@
+[server]
+address = "localhost"  # only this computer, not the whole network
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#257de0"
