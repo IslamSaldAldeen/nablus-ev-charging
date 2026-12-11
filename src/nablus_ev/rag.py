@@ -34,7 +34,12 @@ DIALECT = {
 }
 
 
+# "Who gives the licence" and "who gets it" look alike to a small model, so the first is spelled out.
+WHO_GIVES = re.compile(r"\bمين\s+(اللي\s+)?(بيعطي|بعطي|بيمنح|بمنح|بيصدر|بصدر)\b")
+
+
 def to_formal(question):
+    question = WHO_GIVES.sub("ما هي الجهة الرسمية التي تمنح", question)
     return re.sub(r"\w+", lambda m: DIALECT.get(m.group(), m.group()), question)
 
 
