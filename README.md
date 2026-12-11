@@ -56,6 +56,36 @@ The **AR / EN** button at the top switches the language and the direction of the
 
 ![The assistant explaining how to set up a public charger](docs/images/app_assistant.png)
 
+## Configuration
+
+All settings are in one file, [config.yaml](config.yaml). Edit it in any text editor, save, and restart the app.
+
+| Section | What it sets | Examples |
+| --- | --- | --- |
+| `weights` | Default weight of each criterion, with the reason and the values in published studies | `road_access` → `value: 0.25` |
+| `landuse_scores` | Score of each kind of land, from 0 to 1 | `commercial: 1.0` |
+| `mcda` | Cell size, distances and limits of the analysis | `road_max_m: 500`, `hazard_zone_m: 6`, `min_spacing_m: 500`, `top_n: 10` |
+| `study_area` | Communities in the study, and how far outside the plans roads and places still count | `context_buffer_m: 2000` |
+| `crs` | Coordinate systems (EPSG codes) | `metric: 32636` |
+| `places`, `place_groups` | Other names people use for well-known places | `النجاح` for An-Najah University |
+| `assistant` | What "near" means, and how many sites an answer lists | `near_m: 1000`, `default_sites: 5` |
+| `rag` | Search in the regulations: model, minimum similarity, documents | `embedding_model: bge-m3`, `min_score: 0.50` |
+| `llm` | Chat model and its limits | `default_model: qwen3.5:4b`, `temperature: 0` |
+| `app` | Interface: language, layers shown at the start, transparency, map zoom and background | `language: ar`, `transparency: 45` |
+| `paths` | Where each file is, from the project folder | `geopackage: data/processed/nablus.gpkg` |
+| `downloads` | Where the raw data comes from (only for `scripts/fetch_*.py`) | `box: [35.15, 32.15, 35.35, 32.30]` |
+
+Some changes need one more step:
+
+| After changing | Run |
+| --- | --- |
+| `study_area`, `crs` | `.venv\Scripts\python src\nablus_ev\prep.py`, then `mcda.py` |
+| `weights`, `landuse_scores`, `mcda` | `.venv\Scripts\python src\nablus_ev\mcda.py` |
+| `rag.embedding_model`, `rag.chunk_chars`, `rag.documents` | `.venv\Scripts\python scripts\build_index.py` |
+| `llm.default_model` | `ollama pull <model>` |
+
+The sliders in the app change the weights only until the page is closed; `config.yaml` sets where they start. If you change the analysis settings, some tests will fail, because they check the published result. Also run [qgis/validate_in_qgis.py](qgis/validate_in_qgis.py) again, so that the comparison uses the new settings.
+
 ## How it works
 
 ```mermaid
@@ -73,10 +103,11 @@ flowchart LR
 | Part | File |
 | --- | --- |
 | Data preparation | [src/nablus_ev/prep.py](src/nablus_ev/prep.py) |
-| Suitability analysis | [src/nablus_ev/mcda.py](src/nablus_ev/mcda.py), settings in [config.yaml](config.yaml) |
+| Suitability analysis | [src/nablus_ev/mcda.py](src/nablus_ev/mcda.py) |
 | Search in the regulations (RAG) | [src/nablus_ev/rag.py](src/nablus_ev/rag.py) |
 | MCP server, nine tools | [src/nablus_ev/mcp_server.py](src/nablus_ev/mcp_server.py) |
 | Assistant | [src/nablus_ev/agent.py](src/nablus_ev/agent.py) |
+| Settings | [config.yaml](config.yaml), see [Configuration](#configuration) |
 | Interface | [app.py](app.py), texts in [assets/translations.yaml](assets/translations.yaml) |
 | QGIS check | [qgis/validate_in_qgis.py](qgis/validate_in_qgis.py) |
 

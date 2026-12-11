@@ -1,4 +1,6 @@
-# Settings of the suitability analysis (MCDA).
+# All the settings of the project. The README (section Configuration) explains them.
+
+# ---------- weights ----------
 # Each weight has a reason (why) and the values found in published studies
 # (literature). No study covers Nablus: the final numbers are our own judgement,
 # so mcda.py also tests how much the result depends on them.
@@ -62,6 +64,8 @@ sources:
     GIS, 26(2), 169-189 (Table 8, accessibility scenario).
     https://doi.org/10.1080/19475683.2020.1737226
 
+# ---------- suitability analysis ----------
+
 landuse_scores:
   commercial: 1.0
   parking: 1.0
@@ -89,6 +93,21 @@ mcda:
   hazard_zone_m: 6           # regulation 7/2022: hazard zone radius
   top_n: 10
   min_spacing_m: 500
+  sensitivity_change: 0.25   # each weight is raised and lowered by this share, to test the result
+
+study_area:
+  # Names as GeoMOLG writes them; the last two are combined names that it uses for a few polygons.
+  communities: [نابلس, صرة, بيت وزن, زواتا, اجنسنيا, بيت ايبا, عصيرة الشمالية, عزموط, سالم, دير الحطب, روجيب, بيت فوريك, عراق بورين, بورين, تل, صرة وبيت وزن, اجنسنيا و زواتا]
+  main_city: نابلس             # the map opens here
+  context_buffer_m: 2000       # roads and places just outside the plans still matter to sites near the edge
+  min_polygon_m2: 1            # smaller pieces of land use are only slivers
+
+crs:
+  metric: 32636                # UTM 36N, metres: all the analysis
+  map: 4326                    # lat/lon: only for web maps
+  palestine_grid: 28191        # GeoMOLG data
+
+# ---------- assistant ----------
 
 # Well-known places, as people say them. Key: the name in OpenStreetMap.
 places:
@@ -116,13 +135,18 @@ place_groups:
     words: [جامعة, جامعات, الجامعات, university, universities, the universities]
     places: [جامعة النجاح الوطنية - الحرم الجديد, جامعة النجاح الوطنية - الحرم القديم, جامعة القدس المفتوحة]
 
-near_m: 1000                 # "near" a place means within this distance
+assistant:
+  near_m: 1000                 # "near" a place means within this distance
+  street_max_m: 100            # a site is named after a street only if it is this close
+  default_sites: 5             # when the question does not say how many
+  max_sites: 20
 
 rag:
   embedding_model: bge-m3
   chunk_chars: 450           # longer articles are split, between sentences
   top_k: 5
   min_score: 0.50            # below this similarity the answer is "not enough information"
+  question_gpu_layers: 0     # a single question is fast on the CPU, which leaves a small GPU to the chat model
   documents:
     ev_charging_stations_regulation_7_2022.pdf: نظام محطات شحن المركبات الكهربائية رقم (7) لسنة 2022
     buildings_outside_master_plans_regulation_1_2016.pdf: نظام الأبنية والتنظيم للأراضي خارج حدود المخططات الهيكلية رقم (1) لسنة 2016
@@ -134,3 +158,69 @@ llm:
   num_ctx: 8192              # room for the tool list and the regulation passages
   num_predict: 700           # stops a model that keeps repeating itself
   max_tool_rounds: 4
+  temperature: 0             # the same question gives the same answer...
+  seed: 1                    # ...as far as possible
+  think: false               # qwen3.5 otherwise debates with itself for minutes
+  history_messages: 4        # earlier messages that the model sees
+
+# ---------- interface ----------
+
+app:
+  language: ar                 # at the start: ar or en
+  layers: {score: true, sites: true, chargers: true, roads: true, landuse: false, attractors: false}  # on or off at the start
+  transparency: 45             # of the suitability layer, %
+  slider_step: 5
+  max_sites: 20
+  ratings: {excellent: 0.82, very_good: 0.70, good: 0.50, weak: 0}  # lowest score of each
+  models_refresh_s: 60         # how often to look for new Ollama models
+  landuse_simplify_m: 5        # the full land-use layer is too big for a web map
+  map_height: 600
+  map_zoom: 14
+  site_zoom: 17                # after a click on a site
+  map_max_zoom: 19
+  tiles: https://server.arcgisonline.com/ArcGIS/rest/services/{service}/MapServer/tile/{{z}}/{{y}}/{{x}}
+  tiles_credit: Esri, Maxar, Earthstar Geographics
+  # Beyond native_zoom Esri has no picture of Nablus, so the last one is enlarged.
+  # Street names are hidden after zoom 16, where they would only be a blur.
+  backgrounds:
+    base_map: {service: Canvas/World_Light_Gray_Base, native_zoom: 16, max_zoom: 19}
+    base_satellite: {service: World_Imagery, native_zoom: 18, max_zoom: 19}
+    base_names: {service: Reference/World_Transportation, native_zoom: 15, max_zoom: 16}
+
+# ---------- files (inside the project folder) ----------
+
+paths:
+  master_plans: data/raw/geomolg/master_plans.esrijson
+  landuse_classes: data/raw/geomolg/landuse_classes.csv
+  communities: data/raw/geomolg/communities.esrijson
+  substations: data/raw/geomolg/substations.esrijson
+  roads: data/raw/osm/roads_nablus.parquet
+  pois: data/raw/osm/poi_nablus.parquet
+  population: data/raw/pcbs_population_2017.csv
+  chargers: data/raw/existing_chargers.csv
+  regulations: data/raw/docs
+  licensing_steps: data/licensing_steps.yaml
+  geopackage: data/processed/nablus.gpkg
+  top_sites: data/processed/top_sites.csv
+  sensitivity: data/processed/sensitivity.csv
+  quick_map: data/processed/mcda_map.html
+  rag_vectors: data/processed/rag_vectors.npy
+  rag_chunks: data/processed/rag_chunks.json
+  qgis_check: qgis/qgis_validation.csv
+  translations: assets/translations.yaml
+  style: assets/style.css
+  leaflet: assets/leaflet
+
+# ---------- downloading the raw data again (scripts/fetch_*.py) ----------
+
+downloads:
+  geomolg:
+    url: https://geomolg.ps/Geocortex/Essentials/REST/sites/A3/map/mapservices/{sid}/rest/services/x/MapServer/{lyr}/query
+    layers: {master_plans: [268, 1], communities: [146, 0], substations: [151, 0]}  # service, layer
+    box: {xmin: 160000, ymin: 170000, xmax: 190000, ymax: 190000}  # Palestine grid
+    records_per_request: 1000
+    other_names: [مدينة نابلس]   # communities with a second name in this service
+  osm:
+    url: https://data.humdata.org/api/3/action/package_show
+    datasets: {roads: hotosm_pse_roads, pois: hotosm_pse_points_of_interest}
+    box: [35.15, 32.15, 35.35, 32.30]  # lon/lat, keeps the files small

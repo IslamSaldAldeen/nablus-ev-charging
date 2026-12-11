@@ -19,9 +19,12 @@ from shapely.geometry import MultiPoint, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev import mcda, rag  # noqa: E402
-from nablus_ev.config import COMMUNITIES, CRS_GEO, CRS_METRIC, RAW, ROOT, load_config  # noqa: E402
+from nablus_ev.config import CFG, COMMUNITIES, CRS_GEO, CRS_METRIC, load_config, path  # noqa: E402
 
 mcp = FastMCP("nablus-ev")
+
+DEFAULT_SITES, MAX_SITES = CFG["assistant"]["default_sites"], CFG["assistant"]["max_sites"]
+CELL_M = CFG["mcda"]["cell_m"]
 
 # kind -> (OSM column, value); chargers have their own layer
 KINDS = {
@@ -77,7 +80,7 @@ def lat_lon(point):
     return round(p.y, 5), round(p.x, 5)
 
 
-def street_near(point, limit=100):
+def street_near(point, limit=CFG["assistant"]["street_max_m"]):
     roads = layer("roads")
     roads = roads[roads["name"].notna() | roads["name_ar"].notna()]
     distance = roads.distance(point)
@@ -191,29 +194,29 @@ def labels():
 
 def arabic_town(name):
     """Arabic name of a study town, also when it was given in English."""
-    towns = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    towns = pd.read_csv(path("population"), encoding="utf-8-sig")
     letters = towns["name_en"].str.lower().str.replace("'", "")
     match = towns.loc[letters == name.strip().lower().replace("'", ""), "name_ar"]
     return match.iloc[0] if len(match) else name
 
 
 @mcp.tool
-def top_sites(n: int = 5, min_spacing_m: int = 500, near: str | None = None, within_m: int | None = None) -> dict:
+def top_sites(n: int = DEFAULT_SITES, min_spacing_m: int = CFG["mcda"]["min_spacing_m"], near: str | None = None, within_m: int | None = None) -> dict:
     """Best locations for NEW electric-vehicle chargers, ranked by the suitability analysis.
     Use for questions such as: أفضل المواقع، وين نحط شاحن، أنسب مكان.
     near: ONLY when the question names a place (قريب من، جنب، حوالين، في): copy its name as written,
     e.g. جامعة النجاح, مستشفى رفيديا, المستشفيات, بيت فوريك. within_m: distance from it, if given."""
     # The model sometimes sends 0 here, which would give ten cells of the same place.
-    n, spacing = max(1, min(n, 20)), max(config()["mcda"]["min_spacing_m"], min_spacing_m)
+    n, spacing = max(1, min(n, MAX_SITES)), max(config()["mcda"]["min_spacing_m"], min_spacing_m)
     grid = layer("mcda_grid")
     if not near:
         # Named among the ten best, so that a site has the same name in every answer.
         rows = describe_sites(mcda.top_sites(grid, max(n, config()["mcda"]["top_n"]), spacing))[:n]
-        return {"sites": rows, "note": "كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
-                "note_en": "Each site is a 100 m square and needs a field visit"}
+        return {"sites": rows, "note": f"كل موقع مربع {CELL_M} متر ويحتاج زيارة ميدانية",
+                "note_en": f"Each site is a {CELL_M} m square and needs a field visit"}
 
     area, name = area_of(near)
-    limit = within_m or config()["near_m"]
+    limit = within_m or config()["assistant"]["near_m"]
     distance = grid.geometry.centroid.distance(area)
     sites = mcda.top_sites(grid[distance <= limit], n, spacing)
     rows = describe_sites(sites)
@@ -223,8 +226,8 @@ def top_sites(n: int = 5, min_spacing_m: int = 500, near: str | None = None, wit
     if not rows:
         result["message"] = f"لا يوجد موقع مناسب ضمن {limit} متر من {name} داخل منطقة الدراسة"
     return result | {
-        "note": f"المواقع ضمن {limit} متر من {name}. كل موقع مربع 100 متر ويحتاج زيارة ميدانية",
-        "note_en": f"Sites within {limit} m of {near}. Each one is a 100 m square and needs a field visit",
+        "note": f"المواقع ضمن {limit} متر من {name}. كل موقع مربع {CELL_M} متر ويحتاج زيارة ميدانية",
+        "note_en": f"Sites within {limit} m of {near}. Each one is a {CELL_M} m square and needs a field visit",
     }
 
 
@@ -300,7 +303,7 @@ def list_existing_chargers() -> dict:
 def run_mcda(
     road_access: float | None = None, attractors: float | None = None,
     landuse: float | None = None, population: float | None = None,
-    coverage_gap: float | None = None, grid_power: float | None = None, n: int = 5,
+    coverage_gap: float | None = None, grid_power: float | None = None, n: int = DEFAULT_SITES,
 ) -> dict:
     """Repeat the analysis with DIFFERENT weights (what if?). Give only the weights to change, as
     percentages 0-100: road_access = الشوارع, attractors = المحلات والخدمات, landuse = نوع الأرض,
@@ -312,13 +315,13 @@ def run_mcda(
     if not given:
         raise ToolError("أعطِ وزنًا واحدًا على الأقل لتغييره")
     weights |= given
-    old = mcda.top_sites(layer("mcda_grid"), max(1, min(n, 20)), config()["mcda"]["min_spacing_m"])
+    old = mcda.top_sites(layer("mcda_grid"), max(1, min(n, MAX_SITES)), config()["mcda"]["min_spacing_m"])
     grid = layer("mcda_grid").copy()
     try:
         grid["score"] = mcda.score(grid, weights)
     except ValueError as err:
         raise ToolError(str(err)) from err
-    sites = mcda.top_sites(grid, max(1, min(n, 20)), config()["mcda"]["min_spacing_m"])
+    sites = mcda.top_sites(grid, max(1, min(n, MAX_SITES)), config()["mcda"]["min_spacing_m"])
     total = sum(weights.values())
     return {
         "weights_percent": {labels()[k]: round(v / total * 100) for k, v in weights.items()},
@@ -343,7 +346,7 @@ def search_regulations(question: str) -> dict:
 @lru_cache
 def regulation_articles():
     """The articles of the charging regulation, as sources: {article: {citation, text}}."""
-    steps = yaml.safe_load((ROOT / "data" / "licensing_steps.yaml").read_text("utf-8"))
+    steps = yaml.safe_load(path("licensing_steps").read_text("utf-8"))
     chunks = [c for c in rag.make_chunks(config(), steps["document"])]
     articles = {}
     for number in dict.fromkeys(c["article"] for c in chunks):
@@ -357,7 +360,7 @@ def regulation_articles():
 def licensing_steps(language: Literal["ar", "en"] = "ar") -> dict:
     """All the steps and documents to set up a PUBLIC charging station, from regulation 7/2022:
     شو بلزم أعمل عشان أركب شاحن عام، خطوات التصريح والترخيص."""
-    guide = yaml.safe_load((ROOT / "data" / "licensing_steps.yaml").read_text("utf-8"))
+    guide = yaml.safe_load(path("licensing_steps").read_text("utf-8"))
     used = sorted({a for step in [*guide["steps"], guide["note"]] for a in step["articles"]})
     number = {article: i for i, article in enumerate(used, 1)}
 
@@ -375,7 +378,7 @@ def licensing_steps(language: Literal["ar", "en"] = "ar") -> dict:
 @mcp.tool
 def study_area_info() -> dict:
     """General facts about the study: area, towns, population, and the criteria weights used."""
-    people = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    people = pd.read_csv(path("population"), encoding="utf-8-sig")
     towns = people[people["type"] == "community"]
     grid = layer("mcda_grid")
     return {

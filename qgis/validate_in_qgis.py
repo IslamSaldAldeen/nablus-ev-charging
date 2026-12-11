@@ -39,10 +39,11 @@ def validate():
 
     root = find_root()
     with open(root / "config.yaml", encoding="utf-8") as f:
-        m = yaml.safe_load(f)["mcda"]
+        cfg = yaml.safe_load(f)
+    m, paths = cfg["mcda"], cfg["paths"]
 
     def layer(name):
-        lyr = QgsVectorLayer(f"{root / 'data' / 'processed' / 'nablus.gpkg'}|layername={name}", name, "ogr")
+        lyr = QgsVectorLayer(f"{root / paths['geopackage']}|layername={name}", name, "ogr")
         if not lyr.isValid():
             raise RuntimeError(f"Cannot open layer {name}: run prep.py and mcda.py first")
         return lyr
@@ -103,7 +104,7 @@ def validate():
             main = max(other, key=other.get)
         return main == "excluded" or cell_id in hazard
 
-    out = root / "qgis" / "qgis_validation.csv"
+    out = root / paths["qgis_check"]
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["cell_id", "dist_road_m", "dist_charger_m", "excluded"])

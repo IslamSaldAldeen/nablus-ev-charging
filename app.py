@@ -19,10 +19,11 @@ from streamlit_folium import st_folium
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from nablus_ev import mcda  # noqa: E402
 from nablus_ev.agent import ask  # noqa: E402
-from nablus_ev.config import CRS_GEO, GPKG, PROCESSED, RAW, load_config  # noqa: E402
+from nablus_ev.config import CRS_GEO, GPKG, load_config, path  # noqa: E402
 from nablus_ev.mcp_server import best_name, describe_sites  # noqa: E402
 
 CFG = load_config()
+APP = CFG["app"]
 DEFAULTS = {name: round(CFG["weights"][name]["value"] * 100) for name in mcda.CRITERIA}
 SCORE_COLORS = ["#DBEAFE", "#93C5FD", "#3B82F6", "#1D4ED8", "#1E3A8A"]  # light to dark
 SITE_COLOR, CHARGER_COLOR, EXCLUDED_COLOR, INK = "#E8590C", "#2F9E44", "#9c9c9c", "#0F172A"
@@ -40,7 +41,8 @@ LANDUSE_GROUPS = {
     "excluded": (["excluded"], "#2F9E44"),
 }
 PAGES = {"map": "map", "chat": "chat_bubble", "tables": "table_chart", "sources": "book_2"}  # page -> icon
-RATINGS = [(0.82, "excellent", "#2F9E44"), (0.70, "very_good", "#1D6FD8"), (0.50, "good", "#E8590C"), (0, "weak", "#5B6576")]
+RATING_COLORS = {"excellent": "#2F9E44", "very_good": "#1D6FD8", "good": "#E8590C", "weak": "#5B6576"}
+RATINGS = [(limit, name, RATING_COLORS[name]) for name, limit in APP["ratings"].items()]
 
 # Look of the background switch, which lives inside the map's own frame
 MAP_STYLE = """<style>
@@ -58,8 +60,8 @@ MAP_STYLE = """<style>
 # ---------- language ----------
 
 LANGUAGES = {"ar": "rtl", "en": "ltr"}  # language -> reading direction
-TRANSLATIONS = yaml.safe_load((Path(__file__).resolve().parent / "assets" / "translations.yaml").read_text("utf-8"))
-lang = st.session_state.setdefault("lang", "ar")
+TRANSLATIONS = yaml.safe_load(path("translations").read_text("utf-8"))
+lang = st.session_state.setdefault("lang", APP["language"])
 direction = LANGUAGES[lang]
 start, end = ("right", "left") if direction == "rtl" else ("left", "right")
 
@@ -70,7 +72,7 @@ def t(key, **values):
 
 
 st.set_page_config(t("tab_title"), "⚡", layout="wide", initial_sidebar_state="expanded")
-st.html(Path(__file__).resolve().parent / "assets" / "style.css")
+st.html(path("style"))
 st.html(f"<style>.stApp {{ direction: {direction}; --end: to {end}; }}</style>")
 
 
@@ -88,7 +90,7 @@ def landuse_groups():
     groups = {}
     for name, (categories, _) in LANDUSE_GROUPS.items():
         shape = landuse[landuse["category"].isin(categories)].dissolve()[["geometry"]]
-        groups[name] = shape.simplify(5).to_crs(CRS_GEO).to_json()
+        groups[name] = shape.simplify(APP["landuse_simplify_m"]).to_crs(CRS_GEO).to_json()
     return groups
 
 
@@ -109,7 +111,7 @@ def attractors():
 
 @st.cache_data
 def town_names():
-    towns = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    towns = pd.read_csv(path("population"), encoding="utf-8-sig")
     names = dict(zip(towns["name_ar"], towns["name_en"]))
     # combined names used by GeoMOLG for a few polygons
     return names | {"صرة وبيت وزن": "Sarra and Beit Wazan", "اجنسنيا و زواتا": "Ijnisinya and Zawata"}
@@ -139,7 +141,7 @@ def analyse(weights, n):
     return grid, sites.head(n), rows.head(n)
 
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=APP["models_refresh_s"])
 def chat_models():
     names = [m.model for m in ollama.list().models]
     names = [n for n in names if not n.startswith(CFG["rag"]["embedding_model"])]
@@ -152,7 +154,7 @@ def chat_models():
 @st.cache_data
 def local_leaflet():
     """The Leaflet map library from assets/ instead of the internet, as (js, css) links."""
-    folder = Path(__file__).resolve().parent / "assets" / "leaflet"
+    folder = path("leaflet")
 
     def link(name, mime):
         return f"data:{mime};base64,{base64.b64encode((folder / name).read_bytes()).decode()}"
@@ -173,7 +175,7 @@ def number_icon(text, color, ink):
 def city_centre():
     """The map opens on Nablus city; the towns around it are a little zoom-out away."""
     landuse = load("landuse")
-    city = pd.concat([landuse[landuse["community"] == "نابلس"].geometry, load("chargers").geometry])
+    city = pd.concat([landuse[landuse["community"] == CFG["study_area"]["main_city"]].geometry, load("chargers").geometry])
     xmin, ymin, xmax, ymax = city.to_crs(CRS_GEO).total_bounds
     return (ymin + ymax) / 2, (xmin + xmax) / 2
 
@@ -184,24 +186,18 @@ def build_map(grid, rows, shown, opacity):
     Only the group changes with the settings, so that Streamlit can replace it
     without sending the user back to the first view.
     """
-    fmap = folium.Map(city_centre(), zoom_start=14, max_zoom=19, tiles=None, prefer_canvas=True)
+    fmap = folium.Map(city_centre(), zoom_start=APP["map_zoom"], max_zoom=APP["map_max_zoom"], tiles=None, prefer_canvas=True)
     js, css = local_leaflet()
     fmap.default_js, fmap.default_css = [("leaflet", js)], [("leaflet_css", css)]
     fmap.get_root().header.add_child(folium.Element(MAP_STYLE % direction))
 
     # The backgrounds are the only thing that needs the internet. Everything else on the map must
     # stay local (no folium.Icon, no colormap.add_to: they download files), or it fails offline.
-    # Beyond max_native_zoom Esri has no picture of Nablus, so the last one is enlarged.
-    # Street names are hidden after zoom 16, where they would only be a blur.
-    for path, name, native_zoom, options in [
-        ("Canvas/World_Light_Gray_Base", t("base_map"), 16, {"show": False, "max_zoom": 19}),
-        ("World_Imagery", t("base_satellite"), 18, {"max_zoom": 19}),
-        ("Reference/World_Transportation", t("base_names"), 15, {"overlay": True, "max_zoom": 16}),
-    ]:
+    for name, options in [("base_map", {"show": False}), ("base_satellite", {}), ("base_names", {"overlay": True})]:
+        tiles = APP["backgrounds"][name]
         folium.TileLayer(
-            f"https://server.arcgisonline.com/ArcGIS/rest/services/{path}/MapServer/tile/{{z}}/{{y}}/{{x}}",
-            attr="Esri, Maxar, Earthstar Geographics", name=name, max_native_zoom=native_zoom,
-            error_tile_url=BLANK_TILE, **options,
+            APP["tiles"].format(service=tiles["service"]), attr=APP["tiles_credit"], name=t(name),
+            max_native_zoom=tiles["native_zoom"], max_zoom=tiles["max_zoom"], error_tile_url=BLANK_TILE, **options,
         ).add_to(fmap)
     folium.LayerControl("topright", collapsed=False).add_to(fmap)
 
@@ -292,13 +288,12 @@ with st.sidebar:
 
     st.html(f'<div class="side-title">{t("layers")}</div>')
     shown = {
-        key for key, on in [("score", True), ("sites", True), ("chargers", True),
-                            ("roads", True), ("landuse", False), ("attractors", False)]
+        key for key, on in APP["layers"].items()
         if st.toggle(t(f"layer_{key}"), on, key=f"layer_{key}")
     }
-    st.session_state.setdefault("transparency", 45)
+    st.session_state.setdefault("transparency", APP["transparency"])
     st.html(f'<div class="weight">{t("transparency")}<b>{st.session_state["transparency"]}%</b></div>')
-    transparency = st.slider(t("transparency"), 0, 100, step=5, key="transparency",
+    transparency = st.slider(t("transparency"), 0, 100, step=APP["slider_step"], key="transparency",
                              disabled="score" not in shown, label_visibility="collapsed")
 
     for name in mcda.CRITERIA:
@@ -309,12 +304,12 @@ with st.sidebar:
     for name in mcda.CRITERIA:
         st.html(f'<div class="weight" title="{escape(t(f"why_{name}"))}">{t(f"criterion_{name}")}'
                 f'<b>{st.session_state[f"w_{name}"]}%</b></div>')
-        st.slider(t(f"criterion_{name}"), 0, 100, step=5, key=f"w_{name}", label_visibility="collapsed")
+        st.slider(t(f"criterion_{name}"), 0, 100, step=APP["slider_step"], key=f"w_{name}", label_visibility="collapsed")
     st.button(t("weights_reset"), key="reset", on_click=reset_weights, width="stretch")
 
     st.html(f'<div class="side-title">{t("n_sites")}</div>')
     st.session_state.setdefault("n_sites", CFG["mcda"]["top_n"])
-    n_sites = st.number_input(t("n_sites"), 1, 20, key="n_sites", label_visibility="collapsed")
+    n_sites = st.number_input(t("n_sites"), 1, APP["max_sites"], key="n_sites", label_visibility="collapsed")
     st.button(t("update"), key="update", type="primary", width="stretch")
     debug = st.toggle(t("debug"), key="debug")
 
@@ -350,7 +345,7 @@ with nav.container(horizontal=True, horizontal_alignment="right", vertical_align
     page = st.segmented_control(t("navigation"), list(PAGES), required=True, key="page", label_visibility="collapsed",
                                 format_func=lambda name: f":material/{PAGES[name]}: {t(f'page_{name}')}")
 
-people = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+people = pd.read_csv(path("population"), encoding="utf-8-sig")
 st.html('<div class="kpis">' + "".join(
     f'<div class="kpi">{icon(symbol, background, color)}<div><small>{label}</small><b>{value}</b></div></div>'
     for symbol, background, color, label, value in [
@@ -385,7 +380,7 @@ if page == "map":
         st.info(t("weights_changed", weights=changed))
     map_column, list_column = st.columns([3, 1])
     focus = st.session_state.get("focus")
-    with list_column, st.container(key="site_list", height=602):
+    with list_column, st.container(key="site_list", height=APP["map_height"] + 2):
         st.subheader(t("best_sites"), anchor=False)
         st.html(f'<div class="hint">{t("best_sites_hint")}</div>')
         for row, score in zip(rows.itertuples(), sites["score"]):
@@ -398,8 +393,8 @@ if page == "map":
                           on_click=show_site, args=(row.lat, row.lon))
     with map_column, st.container(key="map_card"):
         fmap, group = build_map(grid, rows, shown, 1 - transparency / 100)
-        st_folium(fmap, feature_group_to_add=group, center=focus, zoom=17 if focus else None,
-                  height=600, use_container_width=True, returned_objects=[])
+        st_folium(fmap, feature_group_to_add=group, center=focus, zoom=APP["site_zoom"] if focus else None,
+                  height=APP["map_height"], use_container_width=True, returned_objects=[])
         with st.container(key="map_legend"):
             map_legend()
 
@@ -538,7 +533,7 @@ if page == "tables":
     with left, st.container(key="card_people"):
         st.subheader(t("table_people"), anchor=False)
         show_table(pd.DataFrame({t("col_community"): people[f"name_{lang}"], t("col_people"): people["population_2017"]}))
-    checks = PROCESSED / "sensitivity.csv"
+    checks = path("sensitivity")
     if checks.exists():
         with right, st.container(key="card_stability"):
             st.subheader(t("table_stability"), anchor=False)
@@ -569,8 +564,7 @@ if page == "sources":
     with st.container(key="card_documents"):
         st.subheader(t("documents"), anchor=False)
         for filename, title in documents.items():
-            path = RAW / "docs" / filename
-            st.download_button(title, path.read_bytes(), filename, "application/pdf", key=filename,
+            st.download_button(title, (path("regulations") / filename).read_bytes(), filename, "application/pdf", key=filename,
                                icon=":material/picture_as_pdf:")
 
     with st.container(key="card_weights"):

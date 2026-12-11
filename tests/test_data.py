@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from nablus_ev.config import CATEGORIES, CRS_METRIC, RAW
+from nablus_ev.config import CATEGORIES, CRS_METRIC, path
 
 LAYERS = ["study_area", "landuse", "population", "communities", "roads", "pois",
           "chargers", "substations", "mcda_grid", "top_sites"]
@@ -29,7 +29,7 @@ def test_landuse_polygons_are_valid_and_do_not_overlap(layer):
 
 
 def test_whole_census_population_is_on_the_map(layer):
-    census = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    census = pd.read_csv(path("population"), encoding="utf-8-sig")
     assert (census["type"] == "community").sum() == 15
     assert (census["type"] == "camp").sum() == 4
     assert layer("population")["population"].sum() == pytest.approx(census["population_2017"].sum(), abs=1)

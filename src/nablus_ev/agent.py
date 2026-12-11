@@ -15,7 +15,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from nablus_ev.config import load_config  # noqa: E402
+from nablus_ev.config import CFG, load_config  # noqa: E402
 from nablus_ev.rag import NOT_ENOUGH, WHO_GIVES, normalise, to_formal  # noqa: E402
 
 SERVER = Path(__file__).with_name("mcp_server.py")
@@ -197,7 +197,7 @@ async def is_right(llm, model, options, question, answer):
     prompt = CHECK_PROMPT.format(passage=passage, question=explain(question), answer=answer.text)
     reply = await llm.chat(
         model=model, messages=[{"role": "user", "content": prompt}],
-        options=options, think=False, format=CHECK_FORMAT,
+        options=options, think=CFG["llm"]["think"], format=CHECK_FORMAT,
     )
     try:
         verdict = json.loads(reply.message.content)
@@ -215,7 +215,7 @@ async def answer_one_by_one(llm, model, options, question, answer, passages):
     for passage in passages:
         prompt = passages_prompt([passage], question)
         reply = await llm.chat(
-            model=model, messages=[{"role": "user", "content": prompt}], options=options, think=False,
+            model=model, messages=[{"role": "user", "content": prompt}], options=options, think=CFG["llm"]["think"],
         )
         answer.sources = [passage]
         finish(answer, (reply.message.content or "").strip() or not_enough(language), language)
@@ -229,10 +229,10 @@ async def ask_async(question, model=None, history=()):
     cfg = load_config()["llm"]
     model = model or cfg["default_model"]
     language = language_of(question)
-    options = {"temperature": 0, "num_ctx": cfg["num_ctx"], "num_predict": cfg["num_predict"], "seed": 1}
+    options = {key: cfg[key] for key in ("temperature", "num_ctx", "num_predict", "seed")}
     messages = [
         {"role": "system", "content": f"{SYSTEM}\n5. {LANGUAGE_RULE[language]}"},
-        *[{"role": m["role"], "content": m["content"]} for m in list(history)[-4:]],
+        *[{"role": m["role"], "content": m["content"]} for m in list(history)[-cfg["history_messages"]:]],
         # the model takes "هلأ" (now) for the name of a town
         {"role": "user", "content": re.sub(r"\b(هلأ|هلا|هسا)\b", "الآن", question)},
     ]
@@ -257,7 +257,7 @@ async def ask_async(question, model=None, history=()):
         for round_number in range(cfg["max_tool_rounds"] + 1):
             last_round = round_number == cfg["max_tool_rounds"]
             reply = (await llm.chat(
-                model=model, messages=messages, options=options, think=False,
+                model=model, messages=messages, options=options, think=cfg["think"],
                 tools=None if last_round else tools,  # then it has to answer with what it has
             )).message
             if not reply.tool_calls:

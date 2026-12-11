@@ -1,14 +1,12 @@
 """The GeoPandas results must match the same calculations done in QGIS."""
 
-from pathlib import Path
-
 import geopandas as gpd
 import pandas as pd
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-GPKG = ROOT / "data" / "processed" / "nablus.gpkg"
-QGIS_CSV = ROOT / "qgis" / "qgis_validation.csv"
+from nablus_ev.config import GPKG, path
+
+QGIS_CSV = path("qgis_check")
 
 
 @pytest.fixture(scope="module")

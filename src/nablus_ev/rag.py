@@ -13,11 +13,11 @@ import numpy as np
 import ollama
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from nablus_ev.config import PROCESSED, RAW, load_config  # noqa: E402
+from nablus_ev.config import load_config, path  # noqa: E402
 from nablus_ev.pdf_text import read_articles  # noqa: E402
 
-VECTORS = PROCESSED / "rag_vectors.npy"
-CHUNKS = PROCESSED / "rag_chunks.json"
+VECTORS = path("rag_vectors")
+CHUNKS = path("rag_chunks")
 NOT_ENOUGH = "ما في معلومات كافية بالوثائق"
 
 # A chunk may only start at a list item, or after the end of a sentence.
@@ -56,7 +56,7 @@ def make_chunks(cfg, only=None):
     for filename, title in cfg["rag"]["documents"].items():
         if only not in (None, filename):
             continue
-        for article in read_articles(RAW / "docs" / filename):
+        for article in read_articles(path("regulations") / filename):
             parts, size = [[]], 0
             for page, line in article["lines"]:
                 last = parts[-1][-1][1] if parts[-1] else ""
@@ -78,10 +78,9 @@ def make_chunks(cfg, only=None):
     return chunks
 
 
-def embed(texts, model):
-    # A single question is fast on the CPU, which leaves the small GPU to the chat model.
-    options = {"num_gpu": 0} if len(texts) == 1 else {}
-    vectors = np.array(ollama.embed(model=model, input=[normalise(t) for t in texts],
+def embed(texts, cfg):
+    options = {"num_gpu": cfg["question_gpu_layers"]} if len(texts) == 1 else {}
+    vectors = np.array(ollama.embed(model=cfg["embedding_model"], input=[normalise(t) for t in texts],
                                    options=options).embeddings)
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
@@ -100,8 +99,8 @@ def citation(chunk):
 def build_index(cfg):
     chunks = make_chunks(cfg)
     texts = [f"{c['document']}\n{article_name(c)}\n{c['text']}" for c in chunks]
-    vectors = embed(texts, cfg["rag"]["embedding_model"])
-    PROCESSED.mkdir(parents=True, exist_ok=True)
+    vectors = embed(texts, cfg["rag"])
+    VECTORS.parent.mkdir(parents=True, exist_ok=True)
     np.save(VECTORS, vectors)
     CHUNKS.write_text(json.dumps(chunks, ensure_ascii=False, indent=1), encoding="utf-8")
     return chunks
@@ -115,7 +114,7 @@ def search(question, cfg=None):
     vectors = np.load(VECTORS)
     chunks = json.loads(CHUNKS.read_text(encoding="utf-8"))
 
-    scores = vectors @ embed([to_formal(question)], cfg["rag"]["embedding_model"])[0]
+    scores = vectors @ embed([to_formal(question)], cfg["rag"])[0]
     best = np.argsort(-scores)[: cfg["rag"]["top_k"]]
     passages = [
         {

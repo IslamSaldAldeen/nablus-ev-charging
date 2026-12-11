@@ -11,26 +11,24 @@ import io
 import geopandas as gpd
 import requests
 
-RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
-# lon/lat box around Nablus + suburbs (keeps the files small)
-BBOX = (35.15, 32.15, 35.35, 32.30)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from nablus_ev.config import CFG, path  # noqa: E402
 
-HDX_API = "https://data.humdata.org/api/3/action/package_show"
-DATASETS = {"roads": "hotosm_pse_roads", "poi": "hotosm_pse_points_of_interest"}
+SETTINGS = CFG["downloads"]["osm"]
+BBOX = tuple(SETTINGS["box"])
 
 
 def main() -> None:
-    out = RAW / "osm"
-    out.mkdir(parents=True, exist_ok=True)
-    for name, ds in DATASETS.items():
-        meta = requests.get(HDX_API, params={"id": ds}, timeout=60).json()["result"]
+    for name, ds in SETTINGS["datasets"].items():
+        meta = requests.get(SETTINGS["url"], params={"id": ds}, timeout=60).json()["result"]
         res = next(r for r in meta["resources"] if r.get("format") == "GeoParquet")
         print(f"{name}: {res['name']} (updated {meta['metadata_modified'][:10]})")
         content = requests.get(res["url"], timeout=900).content
         gdf = gpd.read_parquet(io.BytesIO(content), bbox=BBOX)
-        gdf.to_parquet(out / f"{name}_nablus.parquet")
+        path(name).parent.mkdir(parents=True, exist_ok=True)
+        gdf.to_parquet(path(name))
         print(f"  {len(gdf)} features inside {BBOX}")
-        (out / f"{name}_nablus.meta.txt").write_text(
+        path(name).with_suffix(".meta.txt").write_text(
             f"source: https://data.humdata.org/dataset/{ds}\nupdated: {meta['metadata_modified']}\nlicence: ODbL\n",
             encoding="utf-8")
         

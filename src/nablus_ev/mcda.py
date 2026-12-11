@@ -14,7 +14,7 @@ import pandas as pd
 from shapely import STRtree, box
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from nablus_ev.config import CRS_GEO, CRS_METRIC, GPKG, PROCESSED, load_config  # noqa: E402
+from nablus_ev.config import CRS_GEO, CRS_METRIC, GPKG, load_config, path  # noqa: E402
 
 CRITERIA = [
     "road_access", "attractors", "landuse", "population", "coverage_gap", "grid_power",
@@ -167,11 +167,11 @@ def run_mcda(cfg, weights=None, grid=None):
 
 def sensitivity(cfg, grid, sites):
     """How many of the top sites stay (within the spacing distance) under other weights?"""
-    base = default_weights(cfg)
+    base, change = default_weights(cfg), cfg["mcda"]["sensitivity_change"]
     cases = {"equal weights": dict.fromkeys(CRITERIA, 1.0)}
     for name in CRITERIA:
-        cases[f"{name} +25%"] = {**base, name: base[name] * 1.25}
-        cases[f"{name} -25%"] = {**base, name: base[name] * 0.75}
+        cases[f"{name} +{change:.0%}"] = {**base, name: base[name] * (1 + change)}
+        cases[f"{name} -{change:.0%}"] = {**base, name: base[name] * (1 - change)}
         cases[f"without {name}"] = {**base, name: 0.0}
     rows = []
     for case, weights in cases.items():
@@ -181,7 +181,7 @@ def sensitivity(cfg, grid, sites):
     return pd.DataFrame(rows)
 
 
-def save_map(grid, sites, path):
+def save_map(grid, sites, file):
     """Quick web map to look at the result."""
     shown = grid[["score", "landuse", "community", "geometry"]].round(3).to_crs(CRS_GEO)
     colors = branca.colormap.linear.YlGn_09.scale(0, round(float(grid["score"].max()), 2))
@@ -212,7 +212,7 @@ def save_map(grid, sites, path):
                 f'height:24px;line-height:24px;text-align:center;font-weight:bold">{row.rank}</div>'
             ), icon_size=(24, 24), icon_anchor=(12, 12)),
         ).add_to(fmap)
-    fmap.save(path)
+    fmap.save(file)
 
 
 def main():
@@ -226,9 +226,9 @@ def main():
         sites.to_file(GPKG, layer="top_sites", driver="GPKG")
     except Exception as err:
         sys.exit(f"Cannot write to {GPKG}; if it is open in QGIS, close it and run again.\n{err}")
-    checks.to_csv(PROCESSED / "sensitivity.csv", index=False)
-    sites.drop(columns="geometry").to_csv(PROCESSED / "top_sites.csv", index=False, encoding="utf-8-sig")
-    save_map(grid, sites, PROCESSED / "mcda_map.html")
+    checks.to_csv(path("sensitivity"), index=False)
+    sites.drop(columns="geometry").to_csv(path("top_sites"), index=False, encoding="utf-8-sig")
+    save_map(grid, sites, path("quick_map"))
 
     print(f"{len(grid)} cells, {grid['excluded'].sum()} excluded, best score {grid['score'].max():.3f}\n")
     print(sites[["rank", "score", "community", "landuse", "lat", "lon"]].round(3).to_string(index=False))

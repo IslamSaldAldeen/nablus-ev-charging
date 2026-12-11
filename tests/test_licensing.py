@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from nablus_ev.agent import Answer, asks_for_procedure, is_right
-from nablus_ev.config import ROOT
+from nablus_ev.config import path
 from nablus_ev.mcp_server import licensing_steps, regulation_articles
 from nablus_ev.rag import normalise
 
@@ -33,7 +33,7 @@ def test_regulation_says_what_the_steps_say(article):
 
 
 def test_both_languages_have_the_same_numbers():
-    guide = yaml.safe_load((ROOT / "data" / "licensing_steps.yaml").read_text("utf-8"))
+    guide = yaml.safe_load(path("licensing_steps").read_text("utf-8"))
     for step in guide["steps"]:
         assert re.findall(r"\d+", step["ar"]) == re.findall(r"\d+", step["en"])
         assert step["ar"].count("\n") == step["en"].count("\n")

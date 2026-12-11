@@ -7,7 +7,7 @@ import streamlit_folium
 import yaml
 from streamlit.testing.v1 import AppTest
 
-from nablus_ev.config import ROOT
+from nablus_ev.config import ROOT, path
 
 
 @pytest.fixture(scope="module")
@@ -87,7 +87,7 @@ ARABIC = re.compile("[\u0600-\u06ff]")
 
 
 def test_every_text_is_in_both_languages():
-    texts = yaml.safe_load((ROOT / "assets" / "translations.yaml").read_text("utf-8"))
+    texts = yaml.safe_load(path("translations").read_text("utf-8"))
     for key, text in texts.items():
         assert set(text) == {"ar", "en"} and all(text.values()), key
         assert not ARABIC.search(text["en"]), key
@@ -96,7 +96,7 @@ def test_every_text_is_in_both_languages():
 
 def test_all_interface_text_is_in_the_translation_file():
     code = (ROOT / "app.py").read_text("utf-8")
-    texts = yaml.safe_load((ROOT / "assets" / "translations.yaml").read_text("utf-8"))
+    texts = yaml.safe_load(path("translations").read_text("utf-8"))
     assert set(re.findall(r"\bt\(\"(\w+)\"[,)]", code)) <= set(texts)
     # Arabic left in the code is only town names, to look them up in the data.
     for line in code.splitlines():

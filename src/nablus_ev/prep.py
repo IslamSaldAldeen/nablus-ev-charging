@@ -14,7 +14,7 @@ from shapely import get_parts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nablus_ev.config import (  # noqa: E402
-    CATEGORIES, COMMUNITIES, CONTEXT_BUFFER_M, CRS_GEO, CRS_METRIC, GPKG, RAW,
+    CATEGORIES, CFG, COMMUNITIES, CRS_GEO, CRS_METRIC, GPKG, path,
 )
 
 # GDAL is only being chatty about polygons with many parts.
@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore", message=".*organizePolygons.*")
 
 def check_crs():
     """Stop if PROJ would use an inaccurate transformation from the Palestine Grid."""
-    best = TransformerGroup(28191, CRS_METRIC, always_xy=True).transformers[0]
+    best = TransformerGroup(CFG["crs"]["palestine_grid"], CRS_METRIC, always_xy=True).transformers[0]
     if "ballpark" in best.description.lower():
         raise RuntimeError(f"Inaccurate CRS transformation: {best.description}")
     print(f"CRS transformation: {best.description} (accuracy {best.accuracy} m)")
@@ -61,11 +61,11 @@ def remove_overlaps(gdf):
         result.append(geom)
     gdf["geometry"] = gpd.GeoSeries(result, crs=gdf.crs)
     gdf = clean_polygons(gdf)
-    return gdf[gdf.area > 1].reset_index(drop=True)  # < 1 m² is only slivers
+    return gdf[gdf.area > CFG["study_area"]["min_polygon_m2"]].reset_index(drop=True)
 
 
 def load_landuse():
-    gdf = gpd.read_file(RAW / "geomolg" / "master_plans.esrijson").to_crs(CRS_METRIC)
+    gdf = gpd.read_file(path("master_plans")).to_crs(CRS_METRIC)
     n_raw = len(gdf)
     # Plans still open for objection are not approved yet.
     gdf = gdf[~gdf["Status_Arabic"].str.contains("مودع", na=False)]
@@ -91,7 +91,7 @@ def load_landuse():
     if unknown or gdf["community"].isna().any():
         raise ValueError(f"Unexpected community names: {unknown or 'missing'}")
 
-    classes = pd.read_csv(RAW / "geomolg" / "landuse_classes.csv", encoding="utf-8-sig")
+    classes = pd.read_csv(path("landuse_classes"), encoding="utf-8-sig")
     classes["landuse"] = classes["LandUse_Arabic"].str.strip()
     lookup = classes.drop_duplicates("landuse").set_index("landuse")["category"]
     gdf["category"] = gdf["landuse"].map(lookup)
@@ -121,7 +121,7 @@ def make_population(landuse):
     The refugee camps are separate localities in the census, but all of them lie
     inside the Nablus plan, so their people go to its "مخيمات" polygons.
     """
-    df = pd.read_csv(RAW / "pcbs_population_2017.csv", encoding="utf-8-sig")
+    df = pd.read_csv(path("population"), encoding="utf-8-sig")
     df["unit"] = df["name_ar"].where(df["type"] == "community", "مخيمات")
     people = df.groupby("unit")["population_2017"].sum()
 
@@ -145,7 +145,7 @@ def make_population(landuse):
 
 
 def load_communities(study_area):
-    gdf = gpd.read_file(RAW / "geomolg" / "communities.esrijson").to_crs(CRS_METRIC)
+    gdf = gpd.read_file(path("communities")).to_crs(CRS_METRIC)
     land, abc = "Communities_LandBoundaries.", "PercentageofLandBoundariesinABC."
     out = gpd.GeoDataFrame(
         {
@@ -164,7 +164,7 @@ def load_communities(study_area):
 
 
 def load_roads(context):
-    gdf = gpd.read_parquet(RAW / "osm" / "roads_nablus.parquet").to_crs(CRS_METRIC)
+    gdf = gpd.read_parquet(path("roads")).to_crs(CRS_METRIC)
     gdf = gdf.rename_geometry("geometry")
     gdf = gdf[gdf.geom_type.isin(["LineString", "MultiLineString"]) & gdf.intersects(context)]
     columns = ["id", "name", "name_ar", "name_en", "highway", "geometry"]
@@ -172,7 +172,7 @@ def load_roads(context):
 
 
 def load_pois(context):
-    gdf = gpd.read_parquet(RAW / "osm" / "poi_nablus.parquet").to_crs(CRS_METRIC)
+    gdf = gpd.read_parquet(path("pois")).to_crs(CRS_METRIC)
     gdf = gdf.rename_geometry("geometry")
     gdf["geometry"] = gdf.geometry.representative_point()  # one point per place
     gdf = gdf[gdf.intersects(context)]
@@ -181,14 +181,14 @@ def load_pois(context):
 
 
 def load_chargers():
-    df = pd.read_csv(RAW / "existing_chargers.csv", encoding="utf-8-sig")
+    df = pd.read_csv(path("chargers"), encoding="utf-8-sig")
     df = df.rename(columns={"id": "charger_id"})
     points = gpd.points_from_xy(df["lon"], df["lat"])
     return gpd.GeoDataFrame(df, geometry=points, crs=CRS_GEO).to_crs(CRS_METRIC)
 
 
 def load_substations():
-    gdf = gpd.read_file(RAW / "geomolg" / "substations.esrijson").to_crs(CRS_METRIC)
+    gdf = gpd.read_file(path("substations")).to_crs(CRS_METRIC)
     return gdf[["LayerName_Arabic", "geometry"]].rename(columns={"LayerName_Arabic": "name"})
 
 
@@ -196,7 +196,7 @@ def main():
     check_crs()
     landuse = load_landuse()
     study_area = make_study_area(landuse)
-    context = study_area.geometry.iloc[0].buffer(CONTEXT_BUFFER_M)
+    context = study_area.geometry.iloc[0].buffer(CFG["study_area"]["context_buffer_m"])
 
     layers = {
         "study_area": study_area,
