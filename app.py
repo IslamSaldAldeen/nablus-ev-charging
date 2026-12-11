@@ -123,7 +123,12 @@ def number_icon(text, color, ink):
     )
 
 
-def build_map(grid, sites, rows, shown):
+def build_map(grid, rows, shown, satellite, opacity):
+    """The empty map, and a group with everything on it.
+
+    Only the group changes with the settings, so that Streamlit can replace it
+    without sending the user back to the first view.
+    """
     # Opens on Nablus city; the towns around it are a little zoom-out away.
     landuse = load("landuse")
     city = pd.concat([landuse[landuse["community"] == "نابلس"].geometry, load("chargers").geometry])
@@ -131,11 +136,14 @@ def build_map(grid, sites, rows, shown):
     fmap = folium.Map([(ymin + ymax) / 2, (xmin + xmax) / 2], zoom_start=13, tiles=None, prefer_canvas=True)
     js, css = local_leaflet()
     fmap.default_js, fmap.default_css = [("leaflet", js)], [("leaflet_css", css)]
+    group = folium.FeatureGroup()
     # The background is the only thing that needs the internet. Everything else on the map must
     # stay local (no folium.Icon, no colormap.add_to: they download files), or it fails offline.
+    # Beyond max_native_zoom Esri has no picture of Nablus, so the last one is enlarged.
     folium.TileLayer(
-        "Esri.WorldGrayCanvas", max_native_zoom=16, max_zoom=19, error_tile_url=BLANK_TILE,
-    ).add_to(fmap)
+        "Esri.WorldImagery" if satellite else "Esri.WorldGrayCanvas",
+        max_native_zoom=18 if satellite else 16, max_zoom=19, error_tile_url=BLANK_TILE,
+    ).add_to(group)
 
     if "score" in shown:
         cells = grid[["score", "excluded", "landuse", "community", "geometry"]].to_crs(CRS_GEO)
@@ -144,7 +152,7 @@ def build_map(grid, sites, rows, shown):
         folium.GeoJson(
             cells.drop(columns="score"),
             style_function=lambda f: {
-                "stroke": False, "fillOpacity": 0.6,
+                "stroke": False, "fillOpacity": opacity,
                 "fillColor": EXCLUDED_COLOR if f["properties"]["excluded"]
                 else colors(f["properties"]["percent"]),
             },
@@ -152,7 +160,7 @@ def build_map(grid, sites, rows, shown):
                 ["percent", "landuse", "community"], ["العلامة %", "نوع الأرض", "البلدة"],
                 style="direction:rtl",
             ),
-        ).add_to(fmap)
+        ).add_to(group)
 
     if "landuse" in shown:
         for name, shape in landuse_groups().items():
@@ -160,31 +168,31 @@ def build_map(grid, sites, rows, shown):
             folium.GeoJson(
                 shape, tooltip=name,
                 style_function=lambda _, c=color: {"color": c, "weight": 1, "fillColor": c, "fillOpacity": 0.5},
-            ).add_to(fmap)
+            ).add_to(group)
 
     if "roads" in shown:
-        folium.GeoJson(main_roads(), style_function=lambda _: {"color": INK, "weight": 2, "opacity": 0.6}).add_to(fmap)
+        folium.GeoJson(main_roads(), style_function=lambda _: {"color": INK, "weight": 2, "opacity": 0.6}).add_to(group)
 
     if "attractors" in shown:
         for lat, lon, name in attractors():
             folium.CircleMarker([lat, lon], radius=4, color="#fff", weight=1, fill_color=INK,
-                                fill_opacity=0.8, tooltip=name).add_to(fmap)
+                                fill_opacity=0.8, tooltip=name).add_to(group)
 
     if "chargers" in shown:
         for c in load("chargers").itertuples():
             folium.Marker([c.lat, c.lon], icon=number_icon("⚡", CHARGER_COLOR, INK),
-                          tooltip=f"شاحن موجود: {c.name_ar}").add_to(fmap)
+                          tooltip=f"شاحن موجود: {c.name_ar}").add_to(group)
 
     if "sites" in shown:
         for row in rows.itertuples():
             folium.Marker(
                 [row.lat, row.lon], icon=number_icon(row.rank, SITE_COLOR, INK),
                 tooltip=f"موقع مقترح {row.rank}: {row.score_percent}% – {row.street or row.community} – {row.landuse}",
-            ).add_to(fmap)
+            ).add_to(group)
 
     for lat, lon, name in st.session_state.get("chat_points", []):
-        folium.Marker([lat, lon], tooltip=name, icon=number_icon("★", INK, "#fff")).add_to(fmap)
-    return fmap
+        folium.Marker([lat, lon], tooltip=name, icon=number_icon("★", INK, "#fff")).add_to(group)
+    return fmap, group
 
 
 # ---------- sidebar ----------
@@ -247,6 +255,11 @@ with tab_map:
     if weights != DEFAULTS:
         total = sum(weights.values())
         st.info("هاي النتيجة بأوزان معدّلة: " + "، ".join(f"{LABELS[k]} {v / total:.0%}" for k, v in weights.items()))
+    left, right = st.columns(2)
+    satellite = left.toggle("🛰️ صور الأقمار الصناعية", key="satellite")
+    transparency = right.slider("شفافية طبقة الملاءمة %", 0, 100, 40, step=5, key="transparency",
+                                disabled="score" not in shown)
+    opacity = 1 - transparency / 100
     legend = ["🟠 موقع مقترح", "🟢 شاحن موجود", "الرمادي مستثنى"]
     if "landuse" in shown:
         legend.append("استعمالات الأراضي: برتقالي = تجاري ومواقف، أزرق = عام وصناعي، أخضر = مستثنى")
@@ -256,9 +269,10 @@ with tab_map:
     if "score" in shown:
         st.html(f"""<div style="display:flex;gap:8px;align-items:center;font-size:14px">
           <span>علامة الملاءمة: 0%</span>
-          <div style="width:220px;height:12px;border-radius:4px;opacity:.75;
+          <div style="width:220px;height:12px;border-radius:4px;opacity:{opacity};
                background:linear-gradient(to left,{",".join(SCORE_COLORS)})"></div><span>100%</span></div>""")
-    st_folium(build_map(grid, sites, rows, shown), height=600, use_container_width=True, returned_objects=[])
+    fmap, group = build_map(grid, rows, shown, satellite, opacity)
+    st_folium(fmap, feature_group_to_add=group, height=600, use_container_width=True, returned_objects=[])
 
 
 def points_in(tools):
