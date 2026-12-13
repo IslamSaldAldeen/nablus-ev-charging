@@ -84,13 +84,14 @@ example_2: {ar: "قيّم موقع جامعة النجاح لشاحن", en: "Rat
 example_3: {ar: "قديش مدة ترخيص محطة الشحن؟", en: "How long is a charging station licence valid?"}
 ask_here: {ar: "اسأل عن المواقع أو أنظمة الترخيص...", en: "Ask about the sites or the licensing rules..."}
 chat_hint:
-  ar: "المساعد بيستخدم الأوزان الأصلية، إلا إذا طلبت منه يغيّرها. الجواب بياخد 10 لـ 35 ثانية."
-  en: "The assistant uses the default weights unless you ask it to change them. An answer takes 10 to 35 seconds."
+  ar: "المساعد بيستخدم الأوزان والطبقات اللي بالشريط الجانبي، وبيقدر يغيّرها إذا طلبت منه. الجواب بياخد 10 لـ 35 ثانية."
+  en: "The assistant uses the weights and layers in the sidebar, and can change them if you ask. An answer takes 10 to 35 seconds."
 thinking: {ar: "بفكّر...", en: "Thinking..."}
 chat_error: {ar: "صار خطأ، تأكد إن Ollama شغّال وجرّب مرة ثانية.", en: "Something went wrong. Check that Ollama is running and try again."}
 show_on_map: {ar: "اعرض على الخريطة", en: "Show on map"}
 chip_analysis: {ar: "تحليل الملاءمة · الأوزان الأصلية", en: "Suitability analysis · default weights"}
 chip_changed: {ar: "تحليل الملاءمة · أوزان معدّلة", en: "Suitability analysis · changed weights"}
+chip_updated: {ar: "تحدّث الشريط الجانبي والخريطة", en: "Sidebar and map updated"}
 
 # ---------- tables ----------
 table_sites: {ar: "المواقع المقترحة حسب الترتيب", en: "Suggested sites by rank"}

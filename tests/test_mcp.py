@@ -27,7 +27,7 @@ def test_all_tools_are_there_and_described():
     tools = asyncio.run(run())
     assert {t.name for t in tools} == {
         "top_sites", "score_location", "count_features", "nearest", "list_existing_chargers",
-        "run_mcda", "search_regulations", "study_area_info", "licensing_steps",
+        "run_mcda", "search_regulations", "study_area_info", "licensing_steps", "map_layers",
     }
     assert all(t.description for t in tools)
 
@@ -69,9 +69,9 @@ def test_nearest_charger_to_a_known_place():
 
 def test_new_weights_change_the_result():
     result = call("run_mcda", population=100, n=10)
-    assert sum(result["weights_percent"].values()) == pytest.approx(100, abs=3)  # rounded
-    assert result["weights_percent"]["عدد السكان"] == 54  # 100 of 185
-    assert result["sites_also_in_original_result"] < 10
+    assert result["weights_percent"]["عدد السكان"] == 100
+    assert sum(result["weights_percent"].values()) == 185  # as on the sliders; the score rescales them
+    assert result["sites_also_in_previous_result"] < 10
 
 
 def test_study_area_info():
@@ -94,6 +94,8 @@ def test_search_regulations():
     ("score_location", {"place": "مكان مش موجود أبدا"}),
     ("run_mcda", {}),
     ("run_mcda", {"population": -5}),
+    ("run_mcda", {"population": 150}),
+    ("map_layers", {"show": ["volcano"]}),
 ])
 def test_bad_requests_give_an_error(tool, arguments):
     with pytest.raises(ToolError):

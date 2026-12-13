@@ -95,7 +95,7 @@ To repeat it: open `data/processed/nablus.gpkg` in QGIS, then Plugins > Python C
 
 ## AI assistant
 
-The assistant is a small language model (`qwen3.5:4b`) running on the user's computer through Ollama. It does not answer from its own knowledge. It calls nine tools, through a FastMCP server, and words the result.
+The assistant is a small language model (`qwen3.5:4b`) running on the user's computer through Ollama. It does not answer from its own knowledge. It calls ten tools, through a FastMCP server, and words the result.
 
 | Question about | What happens |
 | --- | --- |

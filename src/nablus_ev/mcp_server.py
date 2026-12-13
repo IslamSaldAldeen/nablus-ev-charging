@@ -8,13 +8,14 @@ import re
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import geopandas as gpd
 import pandas as pd
 import yaml
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import BeforeValidator
 from shapely.geometry import MultiPoint, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -45,6 +46,11 @@ Kind = Literal[
     "ev_charger", "fuel", "parking", "mall", "supermarket", "university", "hospital",
     "school", "mosque_or_church", "restaurant", "pharmacy", "bank", "bus_station",
 ]
+# Layers of the map in the app, and a list of them (a small model may send one name, or null).
+Layer = Literal["score", "sites", "chargers", "roads", "landuse", "attractors"]
+Layers = Annotated[list[Layer], BeforeValidator(lambda v: [v] if isinstance(v, str) else v or [])]
+# Weights in percent, from the sliders of the app; None = the default ones.
+Weights = dict[str, float] | None
 OSM_NOTE = "من OpenStreetMap، وتغطيته في نابلس ناقصة، فالعدد الحقيقي قد يكون أكبر"
 OSM_NOTE_EN = "From OpenStreetMap, which is incomplete in Nablus, so the real number may be higher"
 
@@ -57,6 +63,27 @@ def layer(name):
 @lru_cache
 def config():
     return load_config()
+
+
+def percent_weights(weights=None):
+    """All six weights in percent: the default ones, unless others are given."""
+    return {k: round(v * 100) for k, v in mcda.default_weights(config()).items()} | (weights or {})
+
+
+def scored_grid(weights):
+    """The grid, with the suitability score for these weights."""
+    grid = layer("mcda_grid")
+    if weights:
+        try:
+            grid = grid.assign(score=mcda.score(grid, percent_weights(weights)))
+        except ValueError as err:
+            raise ToolError(str(err)) from err
+    return grid
+
+
+def with_labels(weights):
+    """Weights with their Arabic names, as the sliders show them."""
+    return {labels()[k]: v for k, v in weights.items()}
 
 
 def places(kind):
@@ -201,14 +228,15 @@ def arabic_town(name):
 
 
 @mcp.tool
-def top_sites(n: int = DEFAULT_SITES, min_spacing_m: int = CFG["mcda"]["min_spacing_m"], near: str | None = None, within_m: int | None = None) -> dict:
+def top_sites(n: int = DEFAULT_SITES, min_spacing_m: int = CFG["mcda"]["min_spacing_m"], near: str | None = None, within_m: int | None = None,
+              weights: Weights = None) -> dict:
     """Best locations for NEW electric-vehicle chargers, ranked by the suitability analysis.
     Use for questions such as: أفضل المواقع، وين نحط شاحن، أنسب مكان.
     near: ONLY when the question names a place (قريب من، جنب، حوالين، في): copy its name as written,
     e.g. جامعة النجاح, مستشفى رفيديا, المستشفيات, بيت فوريك. within_m: distance from it, if given."""
     # The model sometimes sends 0 here, which would give ten cells of the same place.
     n, spacing = max(1, min(n, MAX_SITES)), max(config()["mcda"]["min_spacing_m"], min_spacing_m)
-    grid = layer("mcda_grid")
+    grid = scored_grid(weights)
     if not near:
         # Named among the ten best, so that a site has the same name in every answer.
         rows = describe_sites(mcda.top_sites(grid, max(n, config()["mcda"]["top_n"]), spacing))[:n]
@@ -232,11 +260,12 @@ def top_sites(n: int = DEFAULT_SITES, min_spacing_m: int = CFG["mcda"]["min_spac
 
 
 @mcp.tool
-def score_location(place: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
+def score_location(place: str | None = None, lat: float | None = None, lon: float | None = None,
+                   weights: Weights = None) -> dict:
     """Suitability of ONE location for a charger, with the score of each criterion.
     Give a place or street name in Arabic (place), or coordinates (lat, lon)."""
     point, name = locate(place, lat, lon)
-    grid = layer("mcda_grid")
+    grid = scored_grid(weights)
     distance = grid.distance(point)
     if distance.min() > config()["mcda"]["cell_m"]:
         return {"place": name, "inside_study_area": False,
@@ -303,31 +332,53 @@ def list_existing_chargers() -> dict:
 def run_mcda(
     road_access: float | None = None, attractors: float | None = None,
     landuse: float | None = None, population: float | None = None,
-    coverage_gap: float | None = None, grid_power: float | None = None, n: int = DEFAULT_SITES,
+    coverage_gap: float | None = None, grid_power: float | None = None,
+    reset: bool = False, n: int = DEFAULT_SITES, weights: Weights = None,
 ) -> dict:
-    """Repeat the analysis with DIFFERENT weights (what if?). Give only the weights to change, as
+    """CHANGE the weights (وزن، أوزان، أهمية) and repeat the analysis. Give only the weights to change, as
     percentages 0-100: road_access = الشوارع, attractors = المحلات والخدمات, landuse = نوع الأرض,
-    population = السكان, coverage_gap = البعد عن الشواحن, grid_power = الكهرباء."""
-    weights = {k: v * 100 for k, v in mcda.default_weights(config()).items()}
+    population = السكان, coverage_gap = البعد عن الشواحن, grid_power = الكهرباء.
+    reset=true: back to the original weights (رجّع الأوزان الأصلية)."""
     given = {"road_access": road_access, "attractors": attractors, "landuse": landuse,
              "population": population, "coverage_gap": coverage_gap, "grid_power": grid_power}
     given = {k: v for k, v in given.items() if v is not None}
-    if not given:
+    if not given and not reset:
         raise ToolError("أعطِ وزنًا واحدًا على الأقل لتغييره")
-    weights |= given
-    old = mcda.top_sites(layer("mcda_grid"), max(1, min(n, MAX_SITES)), config()["mcda"]["min_spacing_m"])
-    grid = layer("mcda_grid").copy()
-    try:
-        grid["score"] = mcda.score(grid, weights)
-    except ValueError as err:
-        raise ToolError(str(err)) from err
-    sites = mcda.top_sites(grid, max(1, min(n, MAX_SITES)), config()["mcda"]["min_spacing_m"])
-    total = sum(weights.values())
+    if any(v < 0 or v > 100 for v in given.values()):
+        raise ToolError("الوزن لازم يكون بين 0 و 100")
+    # The model sometimes writes 0.4 for 40%.
+    given = {k: round(v * 100 if 0 < v < 1 else v) for k, v in given.items()}
+    current = percent_weights(weights)
+    new = (percent_weights() if reset else current) | given
+    if new == current and not reset:  # the model would say that it changed something
+        raise ToolError(f"هذه نفس الأوزان الحالية ولم يتغير شيء. احسب القيمة الجديدة وأعد المحاولة: {current}")
+    grid, spacing, n = scored_grid(new), config()["mcda"]["min_spacing_m"], max(1, min(n, MAX_SITES))
+    old = mcda.top_sites(scored_grid(weights), n, spacing)
+    # Named among the ten best, so that a site has the same name in every answer.
+    sites = mcda.top_sites(grid, max(n, config()["mcda"]["top_n"]), spacing)
     return {
-        "weights_percent": {labels()[k]: round(v / total * 100) for k, v in weights.items()},
-        "sites": describe_sites(sites),
-        "sites_also_in_original_result": len(set(sites["cell_id"]) & set(old["cell_id"])),
+        "weights": new,
+        "weights_percent": with_labels(new),
+        "sites": describe_sites(sites)[:n],
+        "sites_also_in_previous_result": len(set(sites.head(n)["cell_id"]) & set(old["cell_id"])),
     }
+
+
+@mcp.tool
+def map_layers(show: Layers = [], hide: Layers = [], visible: Layers | None = None) -> dict:
+    """Show or hide LAYERS of the map in the app (طبقة، طبقات): اعرض/أظهر/شغّل = show, اخفي/شيل/طفّي = hide;
+    both empty = which layers are shown now. score = درجة الملاءمة, sites = المواقع المقترحة,
+    chargers = الشواحن القائمة, roads = الطرق الرئيسية, landuse = استعمالات الأراضي, attractors = نقاط الاهتمام."""
+    on = [k for k, v in config()["app"]["layers"].items() if v] if visible is None else visible
+    names = yaml.safe_load(path("translations").read_text("utf-8"))
+    result = {"visible": [], "shown_layers": [], "hidden_layers": []}
+    for key in config()["app"]["layers"]:
+        is_on = (key in on or key in show) and key not in hide
+        if is_on:
+            result["visible"].append(key)
+        label = names[f"layer_{key}"]
+        result["shown_layers" if is_on else "hidden_layers"].append(f"{label['ar']} ({label['en']})")
+    return result
 
 
 @mcp.tool
@@ -376,8 +427,9 @@ def licensing_steps(language: Literal["ar", "en"] = "ar") -> dict:
 
 
 @mcp.tool
-def study_area_info() -> dict:
-    """General facts about the study: area, towns, population, and the criteria weights used."""
+def study_area_info(weights: Weights = None) -> dict:
+    """General facts about the study: area, towns, population, and the criteria weights used now
+    (what are the weights? شو الأوزان، كم وزن السكان، أهم معيار)."""
     people = pd.read_csv(path("population"), encoding="utf-8-sig")
     towns = people[people["type"] == "community"]
     grid = layer("mcda_grid")
@@ -389,7 +441,7 @@ def study_area_info() -> dict:
         "existing_chargers": len(layer("chargers")),
         "cells_100m": len(grid),
         "excluded_cells": int(grid["excluded"].sum()),
-        "weights_percent": {v["label"]: round(v["value"] * 100) for v in config()["weights"].values()},
+        "weights_percent": with_labels(percent_weights(weights)),
     }
 
 

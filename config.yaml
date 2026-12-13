@@ -169,7 +169,8 @@ app:
   language: ar                 # at the start: ar or en
   layers: {score: true, sites: true, chargers: true, roads: true, landuse: false, attractors: false}  # on or off at the start
   transparency: 45             # of the suitability layer, %
-  slider_step: 5
+  transparency_step: 5
+  weight_step: 1               # fine enough for any weight that the assistant sets
   max_sites: 20
   ratings: {excellent: 0.82, very_good: 0.70, good: 0.50, weak: 0}  # lowest score of each
   models_refresh_s: 60         # how often to look for new Ollama models

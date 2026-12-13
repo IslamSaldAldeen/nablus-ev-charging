@@ -50,7 +50,7 @@ The **AR / EN** button at the top switches the language and the direction of the
 | Page | What is there |
 | --- | --- |
 | Map | Suitability score, suggested sites and existing chargers, over a satellite image. Click a site in the list to zoom to it. |
-| Assistant | Questions about sites and regulations. An answer takes 10 to 35 seconds on a 4 GB graphics card. |
+| Assistant | Questions about sites and regulations. It uses the weights and layers in the sidebar, and can change them ("set the population weight to 50%", "hide the roads"): the sliders and the map follow. An answer takes 10 to 35 seconds on a 4 GB graphics card. |
 | Tables | Suggested sites (with CSV download), the score of each criterion, population, and how stable the result is. |
 | Sources | Data sources, the regulations as PDF files, and the reason for each weight. |
 
@@ -84,7 +84,7 @@ Some changes need one more step:
 | `rag.embedding_model`, `rag.chunk_chars`, `rag.documents` | `.venv\Scripts\python scripts\build_index.py` |
 | `llm.default_model` | `ollama pull <model>` |
 
-The sliders in the app change the weights only until the page is closed; `config.yaml` sets where they start. If you change the analysis settings, some tests will fail, because they check the published result. Also run [qgis/validate_in_qgis.py](qgis/validate_in_qgis.py) again, so that the comparison uses the new settings.
+The sliders in the app, and the assistant, change the weights only until the page is closed; `config.yaml` sets where they start. If you change the analysis settings, some tests will fail, because they check the published result. Also run [qgis/validate_in_qgis.py](qgis/validate_in_qgis.py) again, so that the comparison uses the new settings.
 
 ## How it works
 
@@ -105,7 +105,7 @@ flowchart LR
 | Data preparation | [src/nablus_ev/prep.py](src/nablus_ev/prep.py) |
 | Suitability analysis | [src/nablus_ev/mcda.py](src/nablus_ev/mcda.py) |
 | Search in the regulations (RAG) | [src/nablus_ev/rag.py](src/nablus_ev/rag.py) |
-| MCP server, nine tools | [src/nablus_ev/mcp_server.py](src/nablus_ev/mcp_server.py) |
+| MCP server, ten tools | [src/nablus_ev/mcp_server.py](src/nablus_ev/mcp_server.py) |
 | Assistant | [src/nablus_ev/agent.py](src/nablus_ev/agent.py) |
 | Settings | [config.yaml](config.yaml), see [Configuration](#configuration) |
 | Interface | [app.py](app.py), texts in [assets/translations.yaml](assets/translations.yaml) |

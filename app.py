@@ -286,14 +286,20 @@ with st.sidebar:
         model = None
         st.warning(t("no_model"))
 
+    # What the assistant changed in its last answer. A slider can only be moved before it is drawn.
+    for key, value in st.session_state.pop("from_chat", {}).items():
+        st.session_state[key] = value
+
     st.html(f'<div class="side-title">{t("layers")}</div>')
+    for key, on in APP["layers"].items():
+        st.session_state.setdefault(f"layer_{key}", on)
     shown = {
-        key for key, on in APP["layers"].items()
-        if st.toggle(t(f"layer_{key}"), on, key=f"layer_{key}")
+        key for key in APP["layers"]
+        if st.toggle(t(f"layer_{key}"), key=f"layer_{key}")
     }
     st.session_state.setdefault("transparency", APP["transparency"])
     st.html(f'<div class="weight">{t("transparency")}<b>{st.session_state["transparency"]}%</b></div>')
-    transparency = st.slider(t("transparency"), 0, 100, step=APP["slider_step"], key="transparency",
+    transparency = st.slider(t("transparency"), 0, 100, step=APP["transparency_step"], key="transparency",
                              disabled="score" not in shown, label_visibility="collapsed")
 
     for name in mcda.CRITERIA:
@@ -304,7 +310,7 @@ with st.sidebar:
     for name in mcda.CRITERIA:
         st.html(f'<div class="weight" title="{escape(t(f"why_{name}"))}">{t(f"criterion_{name}")}'
                 f'<b>{st.session_state[f"w_{name}"]}%</b></div>')
-        st.slider(t(f"criterion_{name}"), 0, 100, step=APP["slider_step"], key=f"w_{name}", label_visibility="collapsed")
+        st.slider(t(f"criterion_{name}"), 0, 100, step=APP["weight_step"], key=f"w_{name}", label_visibility="collapsed")
     st.button(t("weights_reset"), key="reset", on_click=reset_weights, width="stretch")
 
     st.html(f'<div class="side-title">{t("n_sites")}</div>')
@@ -415,10 +421,10 @@ def chips(message):
     """What the answer is based on, as small labels. Hovering over a regulation shows its text."""
     labels = [(s["citation"], s["text"]) for s in message.get("sources", [])]
     used = {tool["name"] for tool in message.get("tools", [])}
-    if "run_mcda" in used:
-        labels.append((t("chip_changed"), ""))
-    elif used & {"top_sites", "score_location"}:
-        labels.append((t("chip_analysis"), ""))
+    if used & {"run_mcda", "top_sites", "score_location"}:
+        labels.append((t("chip_changed" if message.get("weights") != DEFAULTS else "chip_analysis"), ""))
+    if message.get("updated"):
+        labels.append((t("chip_updated"), ""))
     if labels:
         st.html('<div class="chips">' + "".join(
             f'<span class="chip" title="{escape(text)}">{icon("book_2")}{escape(label)}</span>'
@@ -441,6 +447,13 @@ def show_message(message, number):
                 st.json({"tool": tool["name"], "arguments": tool["arguments"], "result": tool["result"]}, expanded=False)
 
 
+def setting_changes(settings):
+    """Sidebar values that the assistant changed: {widget key: new value}."""
+    new = {f"w_{name}": int(value) for name, value in settings["weights"].items()}
+    new |= {f"layer_{key}": key in settings["visible"] for key in APP["layers"]}
+    return {key: value for key, value in new.items() if st.session_state[key] != value}
+
+
 @st.fragment  # so that chatting does not redraw the page
 def chat():
     messages = st.session_state.setdefault("messages", [])
@@ -461,12 +474,18 @@ def chat():
             show_message({"role": "user", "content": question}, len(messages))
             with (st.container(key="msg_bot_new"), st.chat_message("assistant", avatar=":material/bolt:"),
                   st.spinner(t("thinking"))):
+                changes = {}
                 try:
-                    answer = ask(question, model, messages)
-                    reply = {"role": "assistant", "content": answer.text, "tools": answer.tools, "sources": answer.sources}
+                    answer = ask(question, model, messages, weights, [key for key in APP["layers"] if key in shown])
+                    changes = setting_changes(answer.settings)
+                    reply = {"role": "assistant", "content": answer.text, "tools": answer.tools, "sources": answer.sources,
+                             "weights": answer.settings["weights"], "updated": bool(changes)}
                 except Exception as err:  # keep the page alive if Ollama stops
                     reply = {"role": "assistant", "content": f"{t('chat_error')}\n\n`{err}`"}
             messages += [{"role": "user", "content": question}, reply]
+            if changes:  # the sidebar and the map are outside this fragment
+                st.session_state["from_chat"] = changes
+                st.rerun(scope="app")
             st.rerun(scope="fragment")
 
 

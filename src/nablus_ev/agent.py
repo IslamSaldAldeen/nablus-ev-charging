@@ -24,8 +24,12 @@ SYSTEM = """أنت مساعد لمشروع اختيار مواقع شواحن ا
 القواعد:
 1. استخدم أداة قبل أي جواب عن المواقع أو الأعداد أو القوانين، ولا تجب من معرفتك العامة.
 2. جاوب بجمل قصيرة وواضحة، وبالأرقام الموجودة في نتيجة الأداة فقط.
-3. أي سؤال عن القوانين أو التراخيص أو شروط الشحن أو أسعاره: استخدم search_regulations.
-4. إذا كان السؤال خارج موضوع المشروع، قل إنه خارج تخصصك ولا تجب عليه."""
+3. لتغيير وزن أي معيار استخدم run_mcda، ولإظهار طبقة على الخريطة أو إخفائها استخدم map_layers.
+4. أي سؤال عن القوانين أو التراخيص أو شروط الشحن أو أسعاره: استخدم search_regulations.
+5. إذا كان السؤال خارج موضوع المشروع، قل إنه خارج تخصصك ولا تجب عليه."""
+
+# So that the model can also answer "a bit more" and "half of it".
+NOW = "أوزان المعايير الآن (%): {}. إذا طلب المستخدم زيادة وزن أو تقليله، احسب القيمة الجديدة وأرسل هذا الوزن وحده."
 
 # Sent together with the passages: a small model follows the rules best right before it answers.
 PASSAGES_PROMPT = """نصوص من الأنظمة:
@@ -55,7 +59,7 @@ PROCEDURE = [re.compile(p, re.I) for p in (
 )]
 # ...unless it asks about one detail, about where to put it, or about a charger at home.
 NOT_PROCEDURE = re.compile(
-    r"\b(قديش|كم|مده|متي|مين|وين|اين|مكان|موقع|مواقع|افضل|انسب|ارتفاع|مسافه|نصف قطر|عقوبه|العقوبه|غرامه|رسوم|سعر|اسعار"
+    r"\b(قديش|كم|مده|متي|مين|وين|اين|مكان|موقع|مواقع|افضل|انسب|ارتفاع|مسافه|نصف قطر|عقوبه|العقوبه|غرامه|رسوم|سعر|اسعار|وزن|الوزن|اوزان|الاوزان|طبقه|الطبقه|طبقات|الطبقات|weights?|layers?"
     r"|بالبيت|البيت|بيتي|بيت|شخصي|فردي|السكن|كازيه|اجدد|تجديد|how (long|much|many|far|high)|where|when|who|best|home|personal|private|house|renew\w*)\b", re.I)
 
 
@@ -120,12 +124,21 @@ class Answer:
     text: str
     tools: list = field(default_factory=list)    # [{name, arguments, result}]
     sources: list = field(default_factory=list)  # passages the answer is based on
+    settings: dict = field(default_factory=dict)  # weights and visible layers, after the answer
+
+
+# What the app has set in its sidebar. The tools get it from us: the model neither sees it nor sends it.
+SETTINGS = ("weights", "visible")
+
+
+def without_settings(schema):
+    return schema | {"properties": {k: v for k, v in schema["properties"].items() if k not in SETTINGS}}
 
 
 def ollama_tools(tools):
     return [
         {"type": "function", "function": {
-            "name": t.name, "description": t.description, "parameters": t.input_schema,
+            "name": t.name, "description": t.description, "parameters": without_settings(t.input_schema),
         }}
         for t in tools
     ]
@@ -169,6 +182,7 @@ def for_model(name, result, question):
     """Tool result as text for the model."""
     if name == "search_regulations" and result.get("passages"):
         return passages_prompt(result["passages"], question)
+    result = {k: v for k, v in result.items() if k not in SETTINGS}
     return f"{json.dumps(result, ensure_ascii=False)}\n\n{LANGUAGE_RULE[language_of(question)]}"
 
 
@@ -224,20 +238,29 @@ async def answer_one_by_one(llm, model, options, question, answer, passages):
     finish(answer, not_enough(language), language)
 
 
-async def ask_async(question, model=None, history=()):
-    """Answer a question. history: earlier messages as {role, content}."""
-    cfg = load_config()["llm"]
+async def ask_async(question, model=None, history=(), weights=None, visible=None):
+    """Answer a question. history: earlier messages as {role, content}.
+
+    weights (percent) and visible (map layers): the settings of the app. The answer is based on
+    them, and answer.settings has them back, with the changes that the user asked for.
+    """
+    whole_cfg = load_config()
+    cfg = whole_cfg["llm"]
+    if weights is None:
+        weights = {name: round(w["value"] * 100) for name, w in whole_cfg["weights"].items()}
+    if visible is None:
+        visible = [layer for layer, on in whole_cfg["app"]["layers"].items() if on]
     model = model or cfg["default_model"]
     language = language_of(question)
     options = {key: cfg[key] for key in ("temperature", "num_ctx", "num_predict", "seed")}
     messages = [
-        {"role": "system", "content": f"{SYSTEM}\n5. {LANGUAGE_RULE[language]}"},
+        {"role": "system", "content": f"{SYSTEM}\n6. {LANGUAGE_RULE[language]}\n\n{NOW.format(weights)}"},
         *[{"role": m["role"], "content": m["content"]} for m in list(history)[-cfg["history_messages"]:]],
         # the model takes "هلأ" (now) for the name of a town
         {"role": "user", "content": re.sub(r"\b(هلأ|هلا|هسا)\b", "الآن", question)},
     ]
     llm = ollama.AsyncClient()
-    answer = Answer(text="")
+    answer = Answer(text="", settings={"weights": weights, "visible": visible})
 
     if OTHER_LICENCE.search(question):
         return finish(answer, not_enough(language), language)
@@ -252,8 +275,10 @@ async def ask_async(question, model=None, history=()):
             answer.text = f"{result['intro']}\n\n{steps}\n\n{result['note_home_charger']}"
             return answer
 
+        all_tools = await client.list_tools()
+        needs = {t.name: [k for k in SETTINGS if k in t.input_schema["properties"]] for t in all_tools}
         # The whole procedure has its own path above; offered here, it would be used for every legal question.
-        tools = ollama_tools(t for t in await client.list_tools() if t.name != "licensing_steps")
+        tools = ollama_tools(t for t in all_tools if t.name != "licensing_steps")
         for round_number in range(cfg["max_tool_rounds"] + 1):
             last_round = round_number == cfg["max_tool_rounds"]
             reply = (await llm.chat(
@@ -275,10 +300,13 @@ async def ask_async(question, model=None, history=()):
                 calls = [(c.function.name, c.function.arguments) for c in reply.tool_calls]
 
             for name, arguments in calls:
-                arguments = {k: v for k, v in arguments.items() if v not in (None, "", "null")}
+                arguments = {k: v for k, v in arguments.items() if v not in (None, "", "null") and k not in SETTINGS}
                 if name == "search_regulations":
                     arguments = {"question": question}  # small models reword it badly
-                result = await call(client, name, arguments)
+                current = {k: answer.settings[k] for k in needs.get(name, [])}
+                result = await call(client, name, arguments | current)
+                if name in ("run_mcda", "map_layers"):
+                    answer.settings |= {k: result[k] for k in SETTINGS if k in result}
                 answer.tools.append({"name": name, "arguments": arguments, "result": result})
                 if name == "search_regulations":
                     answer.sources = result.get("passages", [])
@@ -294,10 +322,10 @@ async def ask_async(question, model=None, history=()):
     return finish(answer, not_enough(language), language)  # out of rounds
 
 
-def ask(question, model=None, history=()):
+def ask(question, model=None, history=(), weights=None, visible=None):
     # On Windows, Streamlit picks an event loop that cannot start the MCP server process.
     loop = asyncio.ProactorEventLoop if sys.platform == "win32" else None
-    return asyncio.run(ask_async(question, model, history), loop_factory=loop)
+    return asyncio.run(ask_async(question, model, history, weights, visible), loop_factory=loop)
 
 
 if __name__ == "__main__":
