@@ -100,8 +100,9 @@ The assistant is a small language model (`qwen3.5:4b`) running on the user's com
 | Question about | What happens |
 | --- | --- |
 | Sites, distances, counts, other weights | The model picks a tool, and the tool runs the analysis |
-| Regulations | The three documents, split by article into 159 passages, are searched by meaning (`bge-m3`), and the model answers from the best five |
+| Regulations | The three documents, split by article into 186 passages (each definition of a term is a passage of its own), are searched by meaning (`bge-m3`), and the model answers from the best five. A follow-up question ("and at the front door?") is searched together with the two questions before it |
 | Setting up a public charger | A fixed list of steps written from regulation 7/2022, with articles cited |
+| Changing a weight or a map layer | The tool makes the change, and the sidebar and map follow. The answer starts by saying what changed |
 
 Three safeguards keep legal answers honest:
 

@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import ollama
+import yaml
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from nablus_ev.config import CFG, load_config  # noqa: E402
+from nablus_ev import rag  # noqa: E402
+from nablus_ev.config import CFG, load_config, path  # noqa: E402
 from nablus_ev.rag import NOT_ENOUGH, WHO_GIVES, normalise, to_formal  # noqa: E402
 
 SERVER = Path(__file__).with_name("mcp_server.py")
@@ -129,10 +131,12 @@ class Answer:
 
 # What the app has set in its sidebar. The tools get it from us: the model neither sees it nor sends it.
 SETTINGS = ("weights", "visible")
+# Also given by us: the previous questions, for a follow-up question.
+HIDDEN = (*SETTINGS, "earlier")
 
 
 def without_settings(schema):
-    return schema | {"properties": {k: v for k, v in schema["properties"].items() if k not in SETTINGS}}
+    return schema | {"properties": {k: v for k, v in schema["properties"].items() if k not in HIDDEN}}
 
 
 def ollama_tools(tools):
@@ -167,23 +171,93 @@ def explain(question):
     return question if formal == question else f"{question} (يعني: {formal})"
 
 
-def passages_prompt(passages, question):
+def in_context(question, earlier=()):
+    """The question as the model sees it: after the earlier questions, if there are any."""
+    if not earlier:
+        return explain(question)
+    before = " / ".join(f"«{q}»" for q in earlier)
+    return f"{explain(question)}\n(سؤال متابعة، جاء بعد: {before}. افهمه على ضوء ما سبقه.)"
+
+
+def passages_prompt(passages, question, earlier=()):
     language = language_of(question)
     return PASSAGES_PROMPT.format(
         passages="\n\n".join(f"[{p['number']}] {p['citation']}:\n{p['text']}" for p in passages),
-        question=explain(question), language=LANGUAGE_RULE[language],
+        question=in_context(question, earlier), language=LANGUAGE_RULE[language],
         extra=WHO_GIVES_RULE if WHO_GIVES.search(question)
         else YES_NO_RULE if YES_NO.search(to_formal(question)) else "",
         not_enough=NOT_ENOUGH if language == "ar" else NOT_ENOUGH_EN,
     )
 
 
-def for_model(name, result, question):
+def for_model(name, result, question, earlier=()):
     """Tool result as text for the model."""
     if name == "search_regulations" and result.get("passages"):
-        return passages_prompt(result["passages"], question)
+        return passages_prompt(result["passages"], question, earlier)
+    extra = CHANGED if name in ("run_mcda", "map_layers") and "error" not in result else ""
     result = {k: v for k, v in result.items() if k not in SETTINGS}
-    return f"{json.dumps(result, ensure_ascii=False)}\n\n{LANGUAGE_RULE[language_of(question)]}"
+    return f"{json.dumps(result, ensure_ascii=False)}\n\n{extra}{LANGUAGE_RULE[language_of(question)]}"
+
+
+# The change itself is confirmed by us, at the top of the answer.
+CHANGED = "التغيير تم، وسيُذكر للمستخدم تلقائيًا في أول الجواب: لا تكرره، واعرض النتيجة فقط.\n"
+TEXTS = yaml.safe_load(path("translations").read_text("utf-8"))
+CONFIRM = {
+    "ar": {"weight": "غيّرت وزن {name} لـ {value}%", "reset": "رجّعت الأوزان الأصلية",
+           "show": "أظهرت طبقة {name}", "hide": "أخفيت طبقة {name}", "and": "، و",
+           "sites": "أفضل المواقع بالأوزان الجديدة:", "sites_reset": "أفضل المواقع بالأوزان الأصلية:", "kept": "{kept} من {n} منها كانت بالنتيجة السابقة.",
+           "visible": "الطبقات الظاهرة الآن: {names}.", "none": "ما في طبقات ظاهرة.", "list": "، "},
+    "en": {"weight": "I set the {name} weight to {value}%", "reset": "I restored the default weights",
+           "show": "I showed the {name} layer", "hide": "I hid the {name} layer", "and": ", and ",
+           "sites": "The best sites with the new weights:", "sites_reset": "The best sites with the default weights:", "kept": "{kept} of these {n} were in the previous result.",
+           "visible": "Layers shown now: {names}.", "none": "No layers are shown.", "list": ", "},
+}
+CHANGE_TOOLS = {"run_mcda", "map_layers"}
+
+
+def change_result(answer, language, reset=False):
+    """What a change led to, written from the tool results (a small model tends to repeat the change)."""
+    words, lines = CONFIRM[language], []
+    for tool in answer.tools:
+        result = tool["result"]
+        if tool["name"] == "run_mcda":
+            lines.append(words["sites_reset" if reset else "sites"])
+            lines += [f"{s['rank']}. {s['street'] or s['community']} – {s['score_percent']}%" for s in result["sites"]]
+            lines.append(words["kept"].format(kept=result["sites_also_in_previous_result"], n=len(result["sites"])))
+    if any(tool["name"] == "map_layers" for tool in answer.tools):
+        names = [TEXTS[f"layer_{key}"][language] for key in answer.settings["visible"]]
+        lines.append(words["visible"].format(names=words["list"].join(names)) if names else words["none"])
+    return "\n".join(lines)
+
+
+def confirmation(before, after, language, defaults):
+    """One sentence that says what the answer changed in the sidebar, or "" if nothing."""
+    words, done = CONFIRM[language], []
+    if after["weights"] != before["weights"]:
+        if after["weights"] == defaults:
+            done.append(words["reset"])
+        else:
+            done += [words["weight"].format(name=TEXTS[f"criterion_{k}"][language], value=v)
+                     for k, v in after["weights"].items() if before["weights"][k] != v]
+    for key in [*after["visible"], *before["visible"]]:
+        name = TEXTS[f"layer_{key}"][language]
+        if key in after["visible"] and key not in before["visible"]:
+            done.append(words["show"].format(name=name))
+        elif key in before["visible"] and key not in after["visible"]:
+            done.append(words["hide"].format(name=name))
+    done = list(dict.fromkeys(done))
+    return words["and"].join(done) + "." if done else ""
+
+
+async def chat(llm, **arguments):
+    """llm.chat, tried once more after a passing error (e.g. the graphics card ran out of memory)."""
+    try:
+        return await llm.chat(**arguments)
+    except ollama.ResponseError as err:
+        if not rag.is_passing(err):
+            raise
+        await asyncio.sleep(rag.RETRY_WAIT_S)
+        return await llm.chat(**arguments)
 
 
 def finish(answer, text, language):
@@ -203,13 +277,13 @@ def finish(answer, text, language):
     return answer
 
 
-async def is_right(llm, model, options, question, answer):
+async def is_right(llm, model, options, question, answer, earlier=()):
     """Ask the model to check that a legal answer fits the question and the passages it cites."""
     if WHO_GIVES.search(question) and WHO_GETS.search(answer.text):
         return False  # the model itself does not notice this mix-up
     passage = "\n\n".join(f"{s['citation']}:\n{s['text']}" for s in answer.sources)
-    prompt = CHECK_PROMPT.format(passage=passage, question=explain(question), answer=answer.text)
-    reply = await llm.chat(
+    prompt = CHECK_PROMPT.format(passage=passage, question=in_context(question, earlier), answer=answer.text)
+    reply = await chat(llm, 
         model=model, messages=[{"role": "user", "content": prompt}],
         options=options, think=CFG["llm"]["think"], format=CHECK_FORMAT,
     )
@@ -220,36 +294,52 @@ async def is_right(llm, model, options, question, answer):
         return False
 
 
-async def answer_one_by_one(llm, model, options, question, answer, passages):
+async def answer_one_by_one(llm, model, options, question, answer, passages, earlier=()):
     """The first answer was wrong: try the best passages one at a time, so they cannot be mixed up.
 
     Every try has to pass the same check; if none does, the answer is "not enough information".
     """
     language = language_of(question)
     for passage in passages:
-        prompt = passages_prompt([passage], question)
-        reply = await llm.chat(
+        prompt = passages_prompt([passage], question, earlier)
+        reply = await chat(llm, 
             model=model, messages=[{"role": "user", "content": prompt}], options=options, think=CFG["llm"]["think"],
         )
         answer.sources = [passage]
         finish(answer, (reply.message.content or "").strip() or not_enough(language), language)
-        if answer.sources and await is_right(llm, model, options, question, answer):
+        if answer.sources and await is_right(llm, model, options, question, answer, earlier):
             return
     finish(answer, not_enough(language), language)
 
 
 async def ask_async(question, model=None, history=(), weights=None, visible=None):
+    """Answer a question, saying first what it changed in the weights or the map layers."""
+    whole_cfg = load_config()
+    defaults = {name: round(w["value"] * 100) for name, w in whole_cfg["weights"].items()}
+    weights = defaults if weights is None else weights
+    if visible is None:
+        visible = [layer for layer, on in whole_cfg["app"]["layers"].items() if on]
+    before = {"weights": weights, "visible": visible}
+    answer = await answer_question(question, model, history, weights, visible)
+    language = language_of(question)
+    done = confirmation(before, answer.settings, language, defaults)
+    if not done:
+        return answer
+    if all(t["name"] in CHANGE_TOOLS and "error" not in t["result"] for t in answer.tools):
+        answer.text = change_result(answer, language, reset=answer.settings["weights"] == defaults)
+    answer.text = f"{done}\n\n{answer.text}"
+    return answer
+
+
+async def answer_question(question, model, history, weights, visible):
     """Answer a question. history: earlier messages as {role, content}.
 
     weights (percent) and visible (map layers): the settings of the app. The answer is based on
     them, and answer.settings has them back, with the changes that the user asked for.
     """
-    whole_cfg = load_config()
-    cfg = whole_cfg["llm"]
-    if weights is None:
-        weights = {name: round(w["value"] * 100) for name, w in whole_cfg["weights"].items()}
-    if visible is None:
-        visible = [layer for layer, on in whole_cfg["app"]["layers"].items() if on]
+    cfg = load_config()["llm"]
+    # The questions just before this one, for a follow-up such as "and at home?"
+    earlier = [m["content"] for m in history if m["role"] == "user"][-cfg["follow_up_questions"]:]
     model = model or cfg["default_model"]
     language = language_of(question)
     options = {key: cfg[key] for key in ("temperature", "num_ctx", "num_predict", "seed")}
@@ -281,8 +371,8 @@ async def ask_async(question, model=None, history=(), weights=None, visible=None
         tools = ollama_tools(t for t in all_tools if t.name != "licensing_steps")
         for round_number in range(cfg["max_tool_rounds"] + 1):
             last_round = round_number == cfg["max_tool_rounds"]
-            reply = (await llm.chat(
-                model=model, messages=messages, options=options, think=cfg["think"],
+            reply = (await chat(
+                llm, model=model, messages=messages, options=options, think=cfg["think"],
                 tools=None if last_round else tools,  # then it has to answer with what it has
             )).message
             if not reply.tool_calls:
@@ -290,8 +380,8 @@ async def ask_async(question, model=None, history=(), weights=None, visible=None
                 if answer.tools or GREETING.match(question):
                     passages = answer.sources
                     finish(answer, text, language)
-                    if answer.sources and not await is_right(llm, model, options, question, answer):
-                        await answer_one_by_one(llm, model, options, question, answer, passages)
+                    if answer.sources and not await is_right(llm, model, options, question, answer, earlier):
+                        await answer_one_by_one(llm, model, options, question, answer, passages, earlier)
                     return answer
                 # It wants to answer from its own memory: look in the documents instead.
                 calls = [("search_regulations", {})]
@@ -300,9 +390,11 @@ async def ask_async(question, model=None, history=(), weights=None, visible=None
                 calls = [(c.function.name, c.function.arguments) for c in reply.tool_calls]
 
             for name, arguments in calls:
-                arguments = {k: v for k, v in arguments.items() if v not in (None, "", "null") and k not in SETTINGS}
+                arguments = {k: v for k, v in arguments.items() if v not in (None, "", "null") and k not in HIDDEN}
                 if name == "search_regulations":
                     arguments = {"question": question}  # small models reword it badly
+                    if earlier:
+                        arguments["earlier"] = earlier
                 current = {k: answer.settings[k] for k in needs.get(name, [])}
                 result = await call(client, name, arguments | current)
                 if name in ("run_mcda", "map_layers"):
@@ -312,7 +404,7 @@ async def ask_async(question, model=None, history=(), weights=None, visible=None
                     answer.sources = result.get("passages", [])
                 messages.append({
                     "role": "tool", "tool_name": name,
-                    "content": for_model(name, result, question),
+                    "content": for_model(name, result, question, earlier),
                 })
 
             # Nothing relevant in the documents: do not let the model improvise.

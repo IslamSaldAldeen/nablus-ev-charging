@@ -88,6 +88,9 @@ chat_hint:
   en: "The assistant uses the weights and layers in the sidebar, and can change them if you ask. An answer takes 10 to 35 seconds."
 thinking: {ar: "بفكّر...", en: "Thinking..."}
 chat_error: {ar: "صار خطأ، تأكد إن Ollama شغّال وجرّب مرة ثانية.", en: "Something went wrong. Check that Ollama is running and try again."}
+chat_memory:
+  ar: "ذاكرة كرت الشاشة خلصت، حتى بعد محاولة ثانية. سكّر البرامج الثقيلة (ألعاب، متصفح بتابات كثير) أو اختار موديل أصغر من الشريط، وجرّب مرة ثانية."
+  en: "The graphics card ran out of memory, even after a second try. Close heavy programs (games, a browser with many tabs) or pick a smaller model in the sidebar, and try again."
 show_on_map: {ar: "اعرض على الخريطة", en: "Show on map"}
 chip_analysis: {ar: "تحليل الملاءمة · الأوزان الأصلية", en: "Suitability analysis · default weights"}
 chip_changed: {ar: "تحليل الملاءمة · أوزان معدّلة", en: "Suitability analysis · changed weights"}

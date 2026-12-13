@@ -21,6 +21,7 @@ EV_REGULATION = "نظام محطات شحن المركبات الكهربائي�
     ("بقدر أحط محطة شحن جوا كازية؟", r"^نعم.*جدار"),
     ("شو الأوراق المطلوبة لتصريح محطة شحن؟", r"موافقة خطية"),
     ("مين بيعطي ترخيص تشغيل المحطة؟", r"سلطة الطاقة"),
+    ("مين بيعطي ترخيص محطة شحن تجارية؟", r"سلطة الطاقة"),
     ("شو العقوبة إذا استخدمت شاحن البيت تجاري؟", r"فصل.*(3\)? سنوات|ثلاث سنوات)"),
 ])
 def test_regulation_questions(question, expected):
@@ -103,3 +104,26 @@ def test_steps_to_set_up_a_public_charger():
     for needed in ("تصريح", "ترخيص", "موافقة خطية", "مخطط هندسي", "سلطة الطاقة", "7 أيام", "14 يوم", "6 أشهر", "5 سنوات", "تأمين"):
         assert needed in answer.text
     assert answer.sources and all(EV_REGULATION in s["citation"] for s in answer.sources)
+
+
+# ---------- follow-up questions ----------
+
+HOME = "بقدر أركب شاحن بالبيت بدون ترخيص؟"
+
+
+@pytest.fixture(scope="module")
+def after_home_question():
+    """A chat that has just answered the home-charger question."""
+    return [{"role": "user", "content": HOME}, {"role": "assistant", "content": ask(HOME).text}]
+
+
+def test_follow_up_question(after_home_question):
+    answer = ask("يعني عادي اركب وحدة باب الدار؟", history=after_home_question)
+    assert re.search(r"^نعم.*(شخصي|تجاري)", answer.text, re.S), answer.text
+    assert any("مادة (15)" in s["citation"] for s in answer.sources)
+
+
+@pytest.mark.parametrize("question", ["وكم سعر الكهربا؟", "طيب وقديش بتاخد السيارة وقت لتشحن؟"])
+def test_follow_up_outside_the_documents(after_home_question, question):
+    answer = ask(question, history=after_home_question)
+    assert NOT_ENOUGH in answer.text, answer.text

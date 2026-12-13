@@ -382,11 +382,11 @@ def map_layers(show: Layers = [], hide: Layers = [], visible: Layers | None = No
 
 
 @mcp.tool
-def search_regulations(question: str) -> dict:
+def search_regulations(question: str, earlier: list[str] = []) -> dict:
     """Search Palestinian LAWS and REGULATIONS: permits and licences (ترخيص، تصريح), safety distances,
     the hazard zone (منطقة الخطورة), required documents, penalties, powers of municipalities.
     Use for every "is it allowed / required" question: بقدر، مسموح، ممنوع، هل يجوز، لازم، شو الشروط."""
-    result = rag.search(question, config())
+    result = rag.search(question, config(), earlier)
     result["passages"] = [
         {"number": i, "citation": p["citation"], "text": p["text"], "score": p["score"]}
         for i, p in enumerate(result["passages"], 1)

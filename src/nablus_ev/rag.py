@@ -7,6 +7,7 @@ closest to a question, or says that the documents do not cover it.
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,10 @@ NOT_ENOUGH = "ما في معلومات كافية بالوثائق"
 
 # A chunk may only start at a list item, or after the end of a sentence.
 LIST_ITEM = re.compile(r"^(\d+\s*[.)-]|[أ-ي]\s?[.-])\s")
+# In the article of definitions, each term gets a chunk of its own: one long chunk of many terms is
+# not close enough to a question about one of them ("who grants the licence?").
+DEFINITIONS = "المعاني المخصصة"
+TERM = re.compile(r"^[^\d:.()]{2,30}:\s*\S")
 
 # The regulations are in formal Arabic, so everyday words in a question are translated first.
 DIALECT = {
@@ -58,10 +63,12 @@ def make_chunks(cfg, only=None):
             continue
         for article in read_articles(path("regulations") / filename):
             parts, size = [[]], 0
+            defines = any(DEFINITIONS in line for _, line in article["lines"])
             for page, line in article["lines"]:
                 last = parts[-1][-1][1] if parts[-1] else ""
                 can_split = LIST_ITEM.match(line) or last.endswith((".", ":"))
-                if size > cfg["rag"]["chunk_chars"] and can_split:
+                new_term = defines and TERM.match(line) and any(TERM.match(text) for _, text in parts[-1])
+                if new_term or (size > cfg["rag"]["chunk_chars"] and can_split):
                     parts.append([])
                     size = 0
                 parts[-1].append((page, line))
@@ -78,10 +85,29 @@ def make_chunks(cfg, only=None):
     return chunks
 
 
+def is_passing(err):
+    """A server error that may pass: Ollama out of (graphics) memory, or its model process stopped."""
+    return isinstance(err, ollama.ResponseError) and (err.status_code >= 500 or "memory" in str(err).lower())
+
+
+def retry(function, **arguments):
+    """Call Ollama; after a passing error, wait a moment and try once more."""
+    try:
+        return function(**arguments)
+    except ollama.ResponseError as err:
+        if not is_passing(err):
+            raise
+        time.sleep(RETRY_WAIT_S)
+        return function(**arguments)
+
+
+RETRY_WAIT_S = 2
+
+
 def embed(texts, cfg):
-    options = {"num_gpu": cfg["question_gpu_layers"]} if len(texts) == 1 else {}
-    vectors = np.array(ollama.embed(model=cfg["embedding_model"], input=[normalise(t) for t in texts],
-                                   options=options).embeddings)
+    options = {"num_gpu": cfg["embedding_gpu_layers"]}
+    vectors = np.array(retry(ollama.embed, model=cfg["embedding_model"], input=[normalise(t) for t in texts],
+                             options=options).embeddings)
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
@@ -106,15 +132,21 @@ def build_index(cfg):
     return chunks
 
 
-def search(question, cfg=None):
-    """Passages that answer the question. If none is close enough, enough_info is False."""
+def search(question, cfg=None, earlier=()):
+    """Passages that answer the question. If none is close enough, enough_info is False.
+
+    earlier: the previous questions of the chat, so that a follow-up ("and at home?") is understood.
+    Each passage keeps its best score, with them or without them: a question on a new subject is
+    still found by itself.
+    """
     cfg = cfg or load_config()
     if not VECTORS.exists():
         raise FileNotFoundError("Search index not found: run scripts/build_index.py first")
     vectors = np.load(VECTORS)
     chunks = json.loads(CHUNKS.read_text(encoding="utf-8"))
 
-    scores = vectors @ embed([to_formal(question)], cfg["rag"])[0]
+    queries = [question, "\n".join([*earlier, question])] if earlier else [question]
+    scores = (vectors @ embed([to_formal(q) for q in queries], cfg["rag"]).T).max(axis=1)
     best = np.argsort(-scores)[: cfg["rag"]["top_k"]]
     passages = [
         {

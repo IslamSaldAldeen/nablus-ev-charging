@@ -480,8 +480,9 @@ def chat():
                     changes = setting_changes(answer.settings)
                     reply = {"role": "assistant", "content": answer.text, "tools": answer.tools, "sources": answer.sources,
                              "weights": answer.settings["weights"], "updated": bool(changes)}
-                except Exception as err:  # keep the page alive if Ollama stops
-                    reply = {"role": "assistant", "content": f"{t('chat_error')}\n\n`{err}`"}
+                except Exception as err:  # keep the page alive if Ollama stops (it was already tried twice)
+                    text = t("chat_memory" if "memory" in str(err).lower() else "chat_error")
+                    reply = {"role": "assistant", "content": f"{text}\n\n`{err}`"}
             messages += [{"role": "user", "content": question}, reply]
             if changes:  # the sidebar and the map are outside this fragment
                 st.session_state["from_chat"] = changes

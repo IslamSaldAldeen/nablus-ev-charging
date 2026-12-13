@@ -64,3 +64,29 @@ class TestSearch:
         assert not result["enough_info"]
         assert result["passages"] == []
         assert result["message"] == rag.NOT_ENOUGH
+
+    def test_finds_who_grants_a_commercial_licence(self, cfg):
+        """The answer is in a definition ("الترخيص: ... تمنحها سلطة الطاقة"), among many others."""
+        result = rag.search("مين بيعطي ترخيص محطة شحن تجارية؟", cfg)
+        assert result["enough_info"]
+        wanted = rag.normalise("الشهادة التي تمنحها سلطة الطاقة للمرخص له لتشغيل محطة الشحن")
+        assert any(wanted in rag.normalise(p["text"]) for p in result["passages"][:2])
+
+    def test_follow_up_question_is_understood(self, cfg):
+        question, earlier = "يعني عادي اركب وحدة باب الدار؟", ["بقدر أركب شاحن بالبيت بدون ترخيص؟"]
+        assert not rag.search(question, cfg)["enough_info"]  # alone it means nothing
+        result = rag.search(question, cfg, earlier)
+        assert result["passages"][0]["file"] == EV and str(result["passages"][0]["article"]) == "15"
+
+    def test_follow_up_on_another_subject_is_not_helped_by_the_earlier_question(self, cfg):
+        result = rag.search("شو عاصمة فرنسا؟", cfg, ["بقدر أركب شاحن بالبيت بدون ترخيص؟"])
+        assert not result["enough_info"]
+
+
+def test_each_definition_is_a_chunk_of_its_own(chunks):
+    licence = [c for c in chunks if c["file"] == EV and c["text"].startswith("الترخيص:")]
+    assert len(licence) == 1 and "\n" not in licence[0]["text"]
+    # and the text of the article is complete
+    article = "\n".join(c["text"] for c in chunks if c["file"] == EV and str(c["article"]) == "1")
+    for term in ("سلطة الطاقة:", "المجلس:", "التصريح:", "المصرح له:", "الترخيص:", "المرخص له:", "وحدة الشحن:"):
+        assert term in article

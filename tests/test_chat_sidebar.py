@@ -107,7 +107,7 @@ def test_model_can_neither_see_nor_set_the_sidebar_directly(model):
     answer = ask("أفضل موقع", weights=DEFAULTS)
     assert "weights" not in answer.tools[0]["arguments"]
     for tool in model.seen[0]["tools"]:
-        assert not {"weights", "visible"} & set(tool["function"]["parameters"]["properties"])
+        assert not {"weights", "visible", "earlier"} & set(tool["function"]["parameters"]["properties"])
 
 
 def test_app_gives_the_chat_its_sliders_and_layers(app, model, layer):
@@ -177,6 +177,75 @@ def test_change_that_changes_nothing_is_refused(model):
     """Otherwise the model says that it changed the weights."""
     model.tool = ("run_mcda", dict(DEFAULTS))
     assert "error" in ask("نقّص وزن الشوارع", weights=DEFAULTS).tools[0]["result"]
+
+
+# ---------- the answer says first what it changed ----------
+
+def test_answer_starts_with_the_weight_that_changed(model):
+    model.tool = ("run_mcda", {"population": 50})
+    text = ask("خلّي وزن السكان 50", weights=DEFAULTS).text
+    assert text.startswith("غيّرت وزن الكثافة السكانية لـ 50%.")
+    assert "\n1. " in text  # then the sites
+
+
+def test_answer_starts_with_the_layers_that_changed(model):
+    model.tool = ("map_layers", {"show": ["landuse"], "hide": ["roads"]})
+    text = ask("Show land use and hide the roads", visible=["score", "roads"]).text
+    assert text.startswith("I showed the Land use layer, and I hid the Main roads layer.")
+    assert "Layers shown now: Suitability score, Land use." in text
+
+
+def test_back_to_the_default_weights_is_said_as_such(model):
+    model.tool = ("run_mcda", {"reset": True})
+    assert ask("رجّع الأوزان الأصلية", weights=POPULATION_ONLY).text.startswith("رجّعت الأوزان الأصلية.")
+
+
+def test_no_change_no_confirmation(model):
+    model.tool = ("top_sites", {"n": 1})
+    assert ask("أفضل موقع", weights=POPULATION_ONLY).text.startswith("تمام")
+
+
+# ---------- the graphics card runs out of memory ----------
+
+@pytest.mark.parametrize("failures, works", [(1, True), (2, False)])
+def test_out_of_memory_is_tried_once_more(model, monkeypatch, failures, works):
+    monkeypatch.setattr(agent.rag, "RETRY_WAIT_S", 0)
+    calls, chat = [], agent.ollama.AsyncClient.chat
+
+    async def failing(self, **arguments):
+        calls.append(1)
+        if len(calls) <= failures:
+            raise agent.ollama.ResponseError("CUDA error: out of memory", 500)
+        return await chat(self, **arguments)
+
+    monkeypatch.setattr(agent.ollama.AsyncClient, "chat", failing)
+    model.tool = ("top_sites", {"n": 1})
+    if works:
+        assert ask("أفضل موقع").tools[0]["name"] == "top_sites"
+    else:
+        with pytest.raises(agent.ollama.ResponseError):
+            ask("أفضل موقع")
+
+
+def test_other_errors_are_not_tried_again(model, monkeypatch):
+    calls = []
+
+    async def failing(self, **arguments):
+        calls.append(1)
+        raise agent.ollama.ResponseError("model 'x' not found", 404)
+
+    monkeypatch.setattr(agent.ollama.AsyncClient, "chat", failing)
+    with pytest.raises(agent.ollama.ResponseError):
+        ask("أفضل موقع")
+    assert len(calls) == 1
+
+
+def test_embeddings_run_on_the_cpu(cfg, monkeypatch):
+    seen = []
+    monkeypatch.setattr(agent.rag.ollama, "embed", lambda **k: seen.append(k) or SimpleNamespace(embeddings=[[1.0]]))
+    agent.rag.embed(["a", "b"], cfg["rag"])
+    agent.rag.embed(["a"], cfg["rag"])
+    assert all(k["options"] == {"num_gpu": 0} for k in seen)
 
 
 def test_refused_change_leaves_the_weights_alone(model):
